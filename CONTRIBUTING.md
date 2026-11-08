@@ -1,0 +1,41 @@
+# Contributing
+
+A Leyyo monorepo (the leyyo `mon` rules) of example applications. Each application lives in
+`workspaces/<role>` as `@leyyo/playbook-<role>` (`x-bare-app` + `x-mr-child`); the root
+`workspaces` field lists them. They share one version and are never published: every workspace is
+`"private": true` and has no publish script. The developer tools (bump, commit, banner, generate,
+start) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
+
+## Dependencies
+
+- `@leyyo/*` packages come from the registry, in the `dependencies` of the application that uses
+  them; the root has only the shared dev tooling.
+- Inside this repository packages resolve to their source through the `@leyyo/playbook-mono`
+  condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
+
+## Code
+
+English, JSDoc on every export, `.ts` extensions in relative imports, `import type`, full
+strictness, no `any`, standard TC39 decorators, `@leyyo/core` imported first. FQNs come from each
+application's `src/fqn.ts` (`FQN.of('X')`): the applications use the scope
+`leyyo.playbook.<role>` (`leyyo.playbook.hook`), so they may serve Leyyo's own contracts under
+`/leyyo/` where they are their other side.
+
+An application is built as modules: what it shares (its plumbing) knows no module, and each module
+registers on it. Config goes through `@Config` sections in `src/config/` (the leyyo `env` rule),
+with every key in the workspace's `.env.example`; local ports come from the free range of the
+Docker catalog.
+
+## Tests
+
+- Vitest; tests live in each workspace's `test/` folder as `*.test.ts`, with hierarchical ids
+  (`[1.1.2] ...`). They drive an application through the real clients of Leyyo (an `HttpClient`
+  with its transports, a memory broker, an in-memory SQLite), never through mocks of its own code.
+- Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
+
+## Before committing
+
+`npm run check` must pass, and `leyyo doctor` must be clean. Every commit raises the version, the
+same in every workspace: `leyyo commit "<message>"` raises the build number when needed. The
+pre-commit hook (`leyyo guard`) refuses a commit whose version is not greater than the one in
+`HEAD`.

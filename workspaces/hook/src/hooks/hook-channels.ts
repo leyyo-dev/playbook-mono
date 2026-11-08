@@ -1,0 +1,199 @@
+import { BadRequestError, config, DeveloperError, logger } from '@leyyo/core';
+import { HookConfig } from '../config/hook.config.ts';
+import { ChannelLog, type ChannelLogLimits, type ChannelRead } from './channel-log.ts';
+import { HookChannelInvalidError } from './errors/hook-channel-invalid.error.ts';
+import { HookChannelUnknownError } from './errors/hook-channel-unknown.error.ts';
+import type { HookPollResponse } from '@leyyo/http';
+import { HOOK_CHANNEL_PATTERN, type HookPollMode } from './hook-wire.ts';
+
+/** Who sent an event or a request, as far as the transport tells. */
+export interface HookSender {
+  /** The transport it came through. */
+  readonly transport: 'http' | 'broker';
+  /** The sender's service, when it named itself (`Hook-Service`); events may carry their own. */
+  readonly service?: string;
+}
+
+/** Takes the events of a channel; a failure goes back to the transport (an error answer, a retry). */
+type HookEventHandler = (data: unknown, sender: HookSender) => void | Promise<void>;
+
+/** Answers the requests of a channel; a thrown Leyyo error is the refusal. */
+type HookRequestHandler = (data: unknown, sender: HookSender) => unknown;
+
+/** Carries what the server writes to a channel to another transport (the broker). */
+type HookChannelWriter = (channel: string, data: object) => Promise<void>;
+
+/** The query of a poll: `?after=&mode=&group=&instance=`. */
+interface HookPollQuery {
+  readonly after?: string | undefined;
+  readonly mode?: string | undefined;
+  readonly group?: string | undefined;
+  readonly instance?: string | undefined;
+}
+
+const log = logger.named('leyyo.playbook.hook.channels');
+
+const MODES: readonly string[] = ['shared', 'broadcast'] satisfies readonly HookPollMode[];
+
+/**
+ * The plumbing of `/leyyo/hooks` (leyyo/common-mono `docs/hooks.md`, sections 3 and 3.1), the
+ * same for every transport and every area: it keeps what is written to each channel, hands the
+ * events to the handlers the area modules registered, answers requests through them and serves
+ * the polls. It knows no area; a module plugs in with `onEvent`, `onRequest` and `write`.
+ */
+class HookChannels {
+  private readonly _events = new Map<string, HookEventHandler[]>();
+  private readonly _requests = new Map<string, HookRequestHandler>();
+  private readonly _writers = new Set<HookChannelWriter>();
+  private readonly _log = new ChannelLog();
+
+  /** Adds a handler of a channel's events. */
+  onEvent(channel: string, handler: HookEventHandler): void {
+    this._checkSetup(channel);
+    const handlers = this._events.get(channel) ?? [];
+    handlers.push(handler);
+    this._events.set(channel, handlers);
+  }
+
+  /**
+   * Sets the handler of a channel's requests; one per channel.
+   * @throws {DeveloperError} `leyyo.playbook.hook.duplicate-request` for a second one.
+   */
+  onRequest(channel: string, handler: HookRequestHandler): void {
+    this._checkSetup(channel);
+    if (this._requests.has(channel)) {
+      throw new DeveloperError(
+        'leyyo.playbook.hook.duplicate-request',
+        `${channel} has a request handler already`,
+        { channel },
+      );
+    }
+    this._requests.set(channel, handler);
+  }
+
+  /** Adds a writer that also carries what is written to the channels; gives what removes it. */
+  addWriter(writer: HookChannelWriter): () => void {
+    this._writers.add(writer);
+    return () => {
+      this._writers.delete(writer);
+    };
+  }
+
+  /** The channels that have event handlers, for the transports that subscribe by name. */
+  get eventChannels(): readonly string[] {
+    return [...this._events.keys()];
+  }
+
+  /** The channels that answer requests. */
+  get requestChannels(): readonly string[] {
+    return [...this._requests.keys()];
+  }
+
+  /** The channels with items, and how many each keeps. */
+  get channels(): Readonly<Record<string, number>> {
+    return this._log.channels();
+  }
+
+  /**
+   * Takes an event: keeps it on its channel (so it can be polled) and hands it to the channel's
+   * handlers, in order. A channel without handlers is kept all the same.
+   * @throws {HookChannelInvalidError} for a malformed channel; what a handler throws.
+   */
+  async take(channel: string, data: unknown, sender: HookSender): Promise<void> {
+    this.check(channel);
+    this._log.append(channel, data, this._limits());
+    for (const handler of this._events.get(channel) ?? []) {
+      await handler(data, sender);
+    }
+  }
+
+  /**
+   * Answers a request through the channel's handler.
+   * @throws {HookChannelInvalidError}, {HookChannelUnknownError}; what the handler throws.
+   */
+  async answer(channel: string, data: unknown, sender: HookSender): Promise<unknown> {
+    this.check(channel);
+    const handler = this._requests.get(channel);
+    if (handler === undefined) {
+      throw new HookChannelUnknownError(channel);
+    }
+    return await handler(data, sender);
+  }
+
+  /**
+   * Writes an item for the other side (a command): kept for the polls and given to every writer
+   * (the broker). A writer that fails is logged; the item stays for the polls.
+   * @throws {HookChannelInvalidError} for a malformed channel.
+   */
+  async write(channel: string, data: object): Promise<void> {
+    this.check(channel);
+    this._log.append(channel, data, this._limits());
+    for (const writer of this._writers) {
+      try {
+        await writer(channel, data);
+      } catch (e) {
+        log.warn('a hook writer failed', { channel, cause: e });
+      }
+    }
+  }
+
+  /**
+   * Answers a poll (`docs/hooks.md`, section 3). `broadcast` reads after the caller's cursor
+   * (`after`) and keeps nothing per instance. `shared` reads after the cursor the server keeps
+   * for the channel and the `group` and moves it past the items before answering, so each item
+   * reaches one poll of the group; a new group starts where a first broadcast poll would, at the
+   * oldest item kept. Polls are answered one after the other, so two polls of a group never get
+   * the same items. Without a `mode` (an older transport), a poll with a `group` is `shared`, one
+   * without reads by its cursor. `instance` is only for bookkeeping.
+   * @throws {HookChannelInvalidError}; `BadRequestError` for an unknown mode.
+   */
+  poll(channel: string, query: HookPollQuery): HookPollResponse {
+    this.check(channel);
+    const { mode, group } = query;
+    if (mode !== undefined && !MODES.includes(mode)) {
+      throw new BadRequestError({ field: 'mode', value: mode });
+    }
+    const isShared = mode === 'shared' || (mode === undefined && group !== undefined);
+    const how: ChannelRead = isShared
+      ? { by: 'group', group: group ?? '' }
+      : { by: 'cursor', after: query.after };
+    return this._log.read(channel, how, this._limits());
+  }
+
+  /**
+   * Checks a channel taken from a path or a topic.
+   * @throws {HookChannelInvalidError}
+   */
+  check(channel: string): void {
+    if (!HOOK_CHANNEL_PATTERN.test(channel)) {
+      throw new HookChannelInvalidError(channel);
+    }
+  }
+
+  /** Forgets the items of every channel; the handlers stay. Only for tests. */
+  $testReset(): void {
+    this._log.$testReset();
+  }
+
+  private _limits(): ChannelLogLimits {
+    const { retention, maxPollItems } = config.get(HookConfig);
+    return { retention, maxPollItems };
+  }
+
+  /**
+   * Checks a channel a module registers.
+   * @throws {DeveloperError} `leyyo.playbook.hook.invalid-channel`.
+   */
+  private _checkSetup(channel: string): void {
+    if (!HOOK_CHANNEL_PATTERN.test(channel)) {
+      throw new DeveloperError(
+        'leyyo.playbook.hook.invalid-channel',
+        `A channel is {area}.{event} in kebab-case: ${channel}`,
+        { channel },
+      );
+    }
+  }
+}
+
+/** The channels of the server; the area modules register on it. */
+export const hookChannels = new HookChannels();

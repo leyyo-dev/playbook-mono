@@ -1,0 +1,89 @@
+import {
+  BaseError,
+  config,
+  Injectable,
+  InternalServerError,
+  logger,
+  OnDrain,
+  OnReady,
+} from '@leyyo/core';
+import { brokerHookReplier, brokerHookTransport, brokers, type BrokerBase } from '@leyyo/broker';
+import { HookBrokerConfig } from '../config/hook-broker.config.ts';
+import { hookChannels, type HookSender } from './hook-channels.ts';
+
+const log = logger.named('leyyo.playbook.hook.broker');
+
+const SENDER: HookSender = { transport: 'broker' };
+
+/**
+ * The broker side of the hooks, when a broker is attached (`HOOK_BROKER_DRIVER`), built on the
+ * two halves `@leyyo/broker` gives a server: `brokerHookTransport` consumes `leyyo.{channel}` for
+ * every event channel a module handles (`shared`, in the groups of `HOOK_BROKER_GROUP`) and
+ * publishes what the modules write (the commands); `brokerHookReplier` answers the request
+ * channels on `leyyo.{channel}.reply` with a `HookReply`.
+ */
+@Injectable()
+export class HookBroker {
+  private readonly _stops: (() => Promise<void>)[] = [];
+  private _removeWriter: (() => void) | undefined;
+
+  /** Subscribes to the channels and starts publishing what the modules write. */
+  @OnReady()
+  async start(): Promise<void> {
+    const broker = brokers.find();
+    if (broker === undefined) {
+      return;
+    }
+    // Attached at bootstrap by the application; opening twice leaves it as it is.
+    await broker.connect();
+    await this.attach(broker);
+  }
+
+  /** Subscribes on a broker; `start` calls it with the main broker, tests with their own. */
+  async attach(broker: BrokerBase, options: { readonly instance?: string } = {}): Promise<void> {
+    const { group } = config.get(HookBrokerConfig);
+    const transport = brokerHookTransport(broker, { group, ...options });
+    const replier = brokerHookReplier(broker, { group, ...options });
+    for (const channel of hookChannels.eventChannels) {
+      this._stops.push(
+        await transport.consume(channel, (data) => hookChannels.take(channel, data, SENDER)),
+      );
+    }
+    for (const channel of hookChannels.requestChannels) {
+      this._stops.push(await replier.answer(channel, (data) => this._answer(channel, data)));
+    }
+    this._removeWriter = hookChannels.addWriter((channel, data) => transport.send(channel, data));
+    log.info('hook channels on the broker', {
+      broker: broker.name,
+      events: hookChannels.eventChannels.length,
+      requests: hookChannels.requestChannels.length,
+    });
+  }
+
+  /** Stops the subscriptions and the publishing. */
+  @OnDrain()
+  async stop(): Promise<void> {
+    this._removeWriter?.();
+    this._removeWriter = undefined;
+    const stops = this._stops.splice(0);
+    await Promise.allSettled(stops.map((s) => s()));
+  }
+
+  /**
+   * Answers a request. A 4xx Leyyo error is the refusal as it is; anything else is logged here and
+   * refused as a bare `InternalServerError`, as the HTTP side hides a 5xx (`hookReplyTool.fail`
+   * sends the message and params of a developer error, see docs/todo.md).
+   */
+  private async _answer(channel: string, data: unknown): Promise<unknown> {
+    try {
+      return await hookChannels.answer(channel, data, SENDER);
+    } catch (e) {
+      const status = e instanceof BaseError ? e.params['$status'] : undefined;
+      if (typeof status === 'number' && status < 500) {
+        throw e;
+      }
+      log.error('a hook request failed', { channel, cause: e });
+      throw new InternalServerError();
+    }
+  }
+}

@@ -1,0 +1,50 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+          ░██                   ░██                           ░██
+          ░██                   ░██                           ░██
+░████████ ░██ ░██████ ░██    ░██░████████  ░███████  ░███████ ░██    ░██
+░██    ░██░██      ░██░██    ░██░██    ░██░██    ░██░██    ░██░██   ░██
+░██    ░██░██ ░███████░██    ░██░██    ░██░██    ░██░██    ░██░███████
+░███   ░██░██░██   ░██░██   ░███░███   ░██░██    ░██░██    ░██░██   ░██
+░██░█████ ░██ ░█████░██░█████░██░██░█████  ░███████  ░███████ ░██    ░██
+░██                          ░██
+░██                    ░███████
+
+░█████████████  ░███████ ░████████  ░███████
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
+# @leyyo/playbook-mono
+
+Full, runnable example applications of the Leyyo platform: each one shows how Leyyo is used in a
+real service, from its config to its tests. Small pieces live in leyyo/samples-mono; here every
+workspace is a whole application. Applications are never published to npm: every workspace is
+`"private": true` and has no publish script. All workspaces share one version.
+
+| Workspace | Folder            | Package                | What it is                                                                    |
+| --------- | ----------------- | ---------------------- | ----------------------------------------------------------------------------- |
+| hook      | `workspaces/hook` | `@leyyo/playbook-hook` | the reference server of Leyyo's hooks: every area, one module per area (7250) |
+
+## Commands
+
+| Command                    | What it does                                                           |
+| -------------------------- | ---------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                      |
+| `npm run build`            | builds every workspace into its `dist/`                                |
+| `npm test`                 | runs the tests                                                         |
+| `npm run fix`              | formats and fixes lint problems                                        |
+| `leyyo start -w hook`      | starts an application from its sources, watching them                  |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed |

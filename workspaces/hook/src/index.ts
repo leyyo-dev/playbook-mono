@@ -1,0 +1,18 @@
+// The application without its start: its modules, controllers and hosts. `main.ts` starts it;
+// tests import this file and mount what they need.
+import './guard.ts';
+import './literals.ts';
+import { schedulerRegistry } from './scheduler/scheduler-registry.ts';
+import { sourceRegistry } from './sources/source-registry.ts';
+
+export { HookAppSetup } from './app-setup.service.ts';
+export { HookBroker } from './hooks/hook-broker.service.ts';
+export { hookChannels } from './hooks/hook-channels.ts';
+export { HooksController } from './hooks/hooks.controller.ts';
+export { SchedulerRegistryController } from './scheduler/scheduler-registry.controller.ts';
+export { SourcesController } from './sources/sources.controller.ts';
+export { schedulerRegistry, sourceRegistry };
+
+// One module per area, each on the area-free plumbing of `/leyyo/hooks`.
+sourceRegistry.register();
+schedulerRegistry.register();
