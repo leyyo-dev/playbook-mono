@@ -32,6 +32,9 @@ Docker catalog.
   (`[1.1.2] ...`). They drive an application through the real clients of Leyyo (an `HttpClient`
   with its transports, a memory broker, an in-memory SQLite), never through mocks of its own code.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
+- A test process is one service: `systemInfo.serviceName`, the workspace's package name without
+  its scope. Another service is played by events that name it (`service`, `pod`); a command for
+  another service is shown skipped by the real scheduler of the test process.
 
 ## Before committing
 

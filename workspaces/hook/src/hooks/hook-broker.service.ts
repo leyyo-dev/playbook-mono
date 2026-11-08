@@ -1,12 +1,4 @@
-import {
-  BaseError,
-  config,
-  Injectable,
-  InternalServerError,
-  logger,
-  OnDrain,
-  OnReady,
-} from '@leyyo/core';
+import { BaseError, config, Injectable, logger, OnDrain, OnReady } from '@leyyo/core';
 import { brokerHookReplier, brokerHookTransport, brokers, type BrokerBase } from '@leyyo/broker';
 import { HookBrokerConfig } from '../config/hook-broker.config.ts';
 import { hookChannels, type HookSender } from './hook-channels.ts';
@@ -20,7 +12,8 @@ const SENDER: HookSender = { transport: 'broker' };
  * two halves `@leyyo/broker` gives a server: `brokerHookTransport` consumes `leyyo.{channel}` for
  * every event channel a module handles (`shared`, in the groups of `HOOK_BROKER_GROUP`) and
  * publishes what the modules write (the commands); `brokerHookReplier` answers the request
- * channels on `leyyo.{channel}.reply` with a `HookReply`.
+ * channels on `leyyo.{channel}.reply` with a `HookReply` (`hookReplyTool` of `@leyyo/core`: a 4xx
+ * Leyyo error goes as it is, anything else as a bare `InternalServerError`).
  */
 @Injectable()
 export class HookBroker {
@@ -70,20 +63,20 @@ export class HookBroker {
   }
 
   /**
-   * Answers a request. A 4xx Leyyo error is the refusal as it is; anything else is logged here and
-   * refused as a bare `InternalServerError`, as the HTTP side hides a 5xx (`hookReplyTool.fail`
-   * sends the message and params of a developer error, see docs/todo.md).
+   * Answers a request. What it throws goes to the replier as it is; `hookReplyTool.fail` sends a
+   * 4xx Leyyo error as it is and anything else as a bare `InternalServerError`. The replier logs a
+   * foreign error itself; a Leyyo error that is not the caller's fault (a 5xx, a developer error)
+   * is logged here, so its cause is not lost.
    */
   private async _answer(channel: string, data: unknown): Promise<unknown> {
     try {
       return await hookChannels.answer(channel, data, SENDER);
     } catch (e) {
       const status = e instanceof BaseError ? e.params['$status'] : undefined;
-      if (typeof status === 'number' && status < 500) {
-        throw e;
+      if (e instanceof BaseError && !(typeof status === 'number' && status < 500)) {
+        log.error('a hook request failed', { channel, cause: e });
       }
-      log.error('a hook request failed', { channel, cause: e });
-      throw new InternalServerError();
+      throw e;
     }
   }
 }

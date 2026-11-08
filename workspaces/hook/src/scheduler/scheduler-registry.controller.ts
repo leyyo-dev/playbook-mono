@@ -13,15 +13,15 @@ import {
   SchedulerRegistryApi,
   type AllJobsInput,
   type CancelRunInput,
-  type ChangePath,
+  type ClearRunInput,
   type JobsQuery,
   type PauseJobInput,
   type ResumeJobInput,
-  type RunPath,
   type RunsQuery,
   type ScheduleChangeInput,
   type SwitchJobInput,
   type TriggerJobInput,
+  type UnscheduleChangeInput,
 } from './scheduler-registry.api.ts';
 
 /** `{ key: value }` when the value is given, else nothing: for the optional fields of a command. */
@@ -64,6 +64,7 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   override trigger(input: TriggerJobInput): Promise<QueuedCommand> {
     return schedulerRegistry.trigger({
       job: input.job,
+      ...given('service', input.service),
       ...given('payload', input.payload),
       ...(input.isDryRun === true ? { isDryRun: true } : {}),
       ...given('by', input.by),
@@ -76,6 +77,7 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   override pause(input: PauseJobInput): Promise<QueuedCommand> {
     return schedulerRegistry.pause({
       job: input.job,
+      ...given('service', input.service),
       reason: input.reason,
       ...given('from', input.from),
       ...given('until', input.until),
@@ -87,7 +89,11 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
    *
    */
   override resume(input: ResumeJobInput): Promise<QueuedCommand> {
-    return schedulerRegistry.resume({ job: input.job, ...given('by', input.by) });
+    return schedulerRegistry.resume({
+      job: input.job,
+      ...given('service', input.service),
+      ...given('by', input.by),
+    });
   }
 
   /**
@@ -96,6 +102,7 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   override enable(input: SwitchJobInput): Promise<QueuedCommand> {
     return schedulerRegistry.enable({
       job: input.job,
+      ...given('service', input.service),
       ...given('reason', input.reason),
       ...given('by', input.by),
     });
@@ -107,6 +114,7 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   override disable(input: SwitchJobInput): Promise<QueuedCommand> {
     return schedulerRegistry.disable({
       job: input.job,
+      ...given('service', input.service),
       ...given('reason', input.reason),
       ...given('by', input.by),
     });
@@ -118,6 +126,7 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   override schedule(input: ScheduleChangeInput): Promise<QueuedCommand> {
     return schedulerRegistry.schedule({
       job: input.job,
+      ...given('service', input.service),
       change: {
         id: input.id,
         // The scheduler checks the action; anything else is dropped there.
@@ -132,8 +141,12 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   /**
    *
    */
-  override unschedule(input: ChangePath): Promise<QueuedCommand> {
-    return schedulerRegistry.unschedule({ job: input.job, changeId: input.changeId });
+  override unschedule(input: UnscheduleChangeInput): Promise<QueuedCommand> {
+    return schedulerRegistry.unschedule({
+      job: input.job,
+      changeId: input.changeId,
+      ...given('service', input.service),
+    });
   }
 
   /**
@@ -142,6 +155,7 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   override cancel(input: CancelRunInput): Promise<QueuedCommand> {
     return schedulerRegistry.cancel({
       runId: input.runId,
+      ...given('service', input.service),
       ...given('reason', input.reason),
       ...given('by', input.by),
     });
@@ -150,8 +164,8 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   /**
    *
    */
-  override clear(input: RunPath): Promise<QueuedCommand> {
-    return schedulerRegistry.clear({ runId: input.runId });
+  override clear(input: ClearRunInput): Promise<QueuedCommand> {
+    return schedulerRegistry.clear({ runId: input.runId, ...given('service', input.service) });
   }
 
   /**
@@ -159,6 +173,7 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
    */
   override stopAll(input: AllJobsInput): Promise<QueuedCommand> {
     return schedulerRegistry.stopAll({
+      service: input.service,
       ...given('reason', input.reason),
       ...given('by', input.by),
     });
@@ -168,6 +183,6 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
    *
    */
   override startAll(input: AllJobsInput): Promise<QueuedCommand> {
-    return schedulerRegistry.startAll(given('by', input.by));
+    return schedulerRegistry.startAll({ service: input.service, ...given('by', input.by) });
   }
 }

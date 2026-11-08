@@ -8,10 +8,8 @@ import { HOOK_CHANNEL_PATTERN, type HookPollMode } from './hook-wire.ts';
 
 /** Who sent an event or a request, as far as the transport tells. */
 export interface HookSender {
-  /** The transport it came through. */
+  /** The transport it came through. The events name their service and pod themselves. */
   readonly transport: 'http' | 'broker';
-  /** The sender's service, when it named itself (`Hook-Service`); events may carry their own. */
-  readonly service?: string;
 }
 
 /** Takes the events of a channel; a failure goes back to the transport (an error answer, a retry). */

@@ -40,17 +40,22 @@ what its instances do (a connection opened, a job ran) and takes its commands ba
 job, pause it). The application takes the hooks of every Leyyo area, one module per area, on a
 plumbing that knows no area:
 
-| Module      | Folder           | What it does                                                                                 |
-| ----------- | ---------------- | -------------------------------------------------------------------------------------------- |
-| plumbing    | `src/hooks/`     | the routes of `/leyyo/hooks`, channels and polls (shared, broadcast), requests, auth, broker |
-| data source | `src/sources/`   | the connections of every service (`{area}.opened`, `{area}.closed`), the secrets they share  |
-| scheduler   | `src/scheduler/` | the services, pods, jobs and runs of the schedulers, and the commands queued for them        |
-| entity      | (later)          | the search documents of leyyo/entity-mono                                                    |
-| i18n        | (later)          | the texts of the services                                                                    |
+| Module      | Folder           | What it does                                                                                  |
+| ----------- | ---------------- | --------------------------------------------------------------------------------------------- |
+| plumbing    | `src/hooks/`     | the routes of `/leyyo/hooks`, channels and polls (shared, broadcast), requests, auth, broker  |
+| data source | `src/sources/`   | the connections of every service and pod (`{area}.opened`, `.closed`), the secrets they share |
+| scheduler   | `src/scheduler/` | the services, pods, jobs and runs of the schedulers, and the commands queued for them         |
+| entity      | (later)          | the search documents of leyyo/entity-mono                                                     |
+| i18n        | (later)          | the texts of the services                                                                     |
 
 A module registers on the plumbing with `hookChannels.onEvent(channel, handler)` and
 `hookChannels.onRequest(channel, handler)`, and queues commands with
 `hookChannels.write(channel, data)`; it never touches a route or a topic.
+
+The scheduler module takes the command channels (`SCHEDULER_COMMAND_CHANNELS`) and the command
+types from `@leyyo/scheduler`. Importing the package starts no scheduler here: without a job and a
+timing provider (`scheduler.isConfigured`) its host starts nothing (no store, timer, heartbeat or
+command channel).
 
 **Everything is kept in memory.** This is a reference of the contract, not a product: a restart
 forgets every connection, job, run and queued command, each channel keeps its newest
@@ -95,22 +100,38 @@ error, which the HTTP client revives as its class; a channel no module answers i
 
 The application's own API, not under `/leyyo/`:
 
-| Route                                                                           | What it does                                                   |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `GET /registry/sources/connections?service=&area=&limit=&offset=`               | the connections by service, area and name                      |
-| `GET /registry/sources/secrets`                                                 | every secret digest with its users; `isShared` across services |
-| `GET /registry/scheduler/services`                                              | the services: version, pods (last beat, drained), jobs         |
-| `GET /registry/scheduler/jobs?service=`                                         | the jobs with their control (pause, switch, stop)              |
-| `GET /registry/scheduler/runs?service=&job=&limit=&offset=`                     | the runs, newest first                                         |
-| `POST /registry/scheduler/jobs/:job/trigger` (`payload?`, `isDryRun?`, `by?`)   | queues `scheduler.trigger-job` (202 `{ channel, queuedAt }`)   |
-| `POST /registry/scheduler/jobs/:job/pause` (`reason`, `from?`, `until?`, `by?`) | queues `scheduler.pause-job`                                   |
-| `POST /registry/scheduler/jobs/:job/resume`, `/enable`, `/disable`              | queue `scheduler.resume-job`, `enable-job`, `disable-job`      |
-| `POST /registry/scheduler/jobs/:job/changes`, `DELETE .../changes/:changeId`    | queue `scheduler.schedule-change`, `unschedule-change`         |
-| `POST /registry/scheduler/runs/:runId/cancel`, `/clear`                         | queue `scheduler.cancel-run`, `clear-run`                      |
-| `POST /registry/scheduler/stop-all`, `/start-all`                               | queue `scheduler.stop-all`, `start-all`                        |
+| Route                                                                           | What it does                                                           |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `GET /registry/sources/connections?service=&area=&limit=&offset=`               | the connections by service, pod, area and name                         |
+| `GET /registry/sources/secrets`                                                 | every secret digest with its users; `isShared` across services         |
+| `GET /registry/scheduler/services`                                              | the services: version, pods (last beat, drained), jobs                 |
+| `GET /registry/scheduler/jobs?service=`                                         | the jobs with their control (pause, switch, stop)                      |
+| `GET /registry/scheduler/runs?service=&job=&limit=&offset=`                     | the runs, newest first                                                 |
+| `POST /registry/scheduler/jobs/:job/trigger` (`payload?`, `isDryRun?`, `by?`)   | queues `scheduler.trigger-job` (202 `{ channel, service?, queuedAt }`) |
+| `POST /registry/scheduler/jobs/:job/pause` (`reason`, `from?`, `until?`, `by?`) | queues `scheduler.pause-job`                                           |
+| `POST /registry/scheduler/jobs/:job/resume`, `/enable`, `/disable`              | queue `scheduler.resume-job`, `enable-job`, `disable-job`              |
+| `POST /registry/scheduler/jobs/:job/changes`, `DELETE .../changes/:changeId`    | queue `scheduler.schedule-change`, `unschedule-change`                 |
+| `POST /registry/scheduler/runs/:runId/cancel`, `/clear`                         | queue `scheduler.cancel-run`, `clear-run`                              |
+| `POST /registry/scheduler/stop-all`, `/start-all` (`service`, `reason?`, `by?`) | queue `scheduler.stop-all`, `start-all` for one service                |
 
 Lists answer `{ items, pagination }`. A queued command is kept on its channel for the polls and,
 with a broker, published to `leyyo.{channel}`; it runs when a scheduler consumes it.
+
+### The target service of a command
+
+Every command endpoint takes the service that runs the command as the field `service`
+(`SchedulerCommandTarget` of `@leyyo/scheduler`), in the body like the command's other fields;
+the one `DELETE` (`.../changes/:changeId`) takes it in the query, `?service=`, as Leyyo reads the
+input of a `DELETE`. The queued command carries it, and a scheduler of another service skips it.
+The body was chosen over the path so every command keeps one route, with the target as one more
+field of the command it fills.
+
+- `stop-all` and `start-all` **require** it (422 without it): one call never stops every service.
+  To stop them all, call it once per service of `GET /registry/scheduler/services`.
+- A job command without it goes to the only known service that declares the job; a run command to
+  the service of the known run. When the server knows no such service (it was restarted, or
+  several services declare the job), the command goes out without a target and reaches every
+  service, which skip the jobs and runs they do not have. The answer's `service` tells which.
 
 ### Why its FQNs start with `leyyo.`
 
@@ -139,8 +160,9 @@ With `HOOK_BROKER_DRIVER=nats` or `rabbitmq` the server also works over a broker
 halves `@leyyo/broker` gives a server: `brokerHookTransport` consumes `leyyo.{channel}` of every
 event channel (`shared`, in the groups of `HOOK_BROKER_GROUP`) and publishes the queued commands
 to `leyyo.{channel}`; `brokerHookReplier` answers the request channels on
-`leyyo.{channel}.reply` with a `HookReply` of `@leyyo/core`. A refusal over the broker is a 4xx
-Leyyo error as it is; any other failure goes as a bare `InternalServerError`. The driver reads its
+`leyyo.{channel}.reply` with a `HookReply` of `@leyyo/core`. A refusal over the broker is what
+`hookReplyTool.fail` of `@leyyo/core` makes of it: a 4xx Leyyo error as it is, any other failure
+as a bare `InternalServerError` (the server logs the cause). The driver reads its
 own keys (`BROKER_NATS_*`, `BROKER_RABBITMQ_*`; `my-nats` and `my-rabbitmq` of the Docker
 catalog).
 
@@ -168,7 +190,6 @@ A service attaches one transport to every area it reports; the same transport ta
 scheduler's commands:
 
 ```ts
-import { systemInfo } from '@leyyo/core';
 import { HttpClient, httpHookTransport } from '@leyyo/http';
 import { scheduler } from '@leyyo/scheduler';
 import { sqls } from '@leyyo/sql';
@@ -178,7 +199,7 @@ const hooks = httpHookTransport(
     baseUrl: hookConfig.baseUrl, // http://localhost:7250/playbook-hook, from a config section
     timeoutMs: 3000,
     shouldSendCorrelationId: false,
-    headers: { 'Api-Key': hookConfig.apiKey, 'Hook-Service': systemInfo.serviceName },
+    headers: { 'Api-Key': hookConfig.apiKey },
   }),
   { pollMs: 5000 },
 );
@@ -189,7 +210,8 @@ scheduler.hook(hooks);
 Over a broker, attach `brokerHookTransport(brokers.get())` instead, with this server on the same
 broker.
 
-`Hook-Service` is this server's own header, not part of the contract: the events of data sources
-(`SourceOpened`, `SourceClosed`) do not name their service, so a sender names itself with it.
-Without it, and always over the broker, its connections are listed under `unknown`. The
-scheduler's events name their service themselves.
+Every event names its service and pod itself, over every transport: the data-source events
+(`SourceOpened`, `SourceClosed` of `@leyyo/core`) carry `service` and `pod`, and the server keys
+a connection by them (an event without them is dropped as malformed); the scheduler's events carry
+`service` (a run record names its pod, whose announcement gave the service). The service is the
+application's package name without its scope (`systemInfo.serviceName`).

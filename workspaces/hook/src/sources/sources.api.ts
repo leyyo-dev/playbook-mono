@@ -15,7 +15,7 @@ export class ConnectionsQuery extends PageQuery {
  */
 @HttpApi('/registry/sources')
 export class SourcesApi {
-  /** The connections, by service, area and name (`limit`, `offset`). */
+  /** The connections, by service, pod, area and name (`limit`, `offset`). */
   @Get('/connections')
   @Input(ConnectionsQuery)
   connections(input: ConnectionsQuery): Promise<HttpList<SourceConnection>> {

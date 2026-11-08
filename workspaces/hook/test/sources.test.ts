@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { sourceHookTool, type DigestKey, type SourceOpened } from '@leyyo/core';
+import { sourceHookTool, systemInfo, type DigestKey, type SourceOpened } from '@leyyo/core';
 import { sqls } from '@leyyo/sql';
 import { SqlSqlite } from '@leyyo/sql-sqlite';
 import { hookChannels, sourceRegistry } from '../src/index.ts';
@@ -21,8 +21,10 @@ afterAll(async () => {
   sourceRegistry.$testReset();
 });
 
-/** An opened event of a Postgres connection with its password digested. */
-const postgresOpened = (name: string, password: string): SourceOpened => ({
+/** An opened event of a Postgres connection of a service, with its password digested. */
+const postgresOpened = (service: string, name: string, password: string): SourceOpened => ({
+  service,
+  pod: `${service}-pod-1`,
   area: 'sql',
   tech: 'postgres',
   name,
@@ -40,11 +42,14 @@ describe('[6.1] the data-source module', () => {
     sqls.hook(server.transport('billing'), { digestKey });
     const sqlite = SqlSqlite.create('reports').configure({ file: ':memory:' }).attach();
     await sqlite.connect();
+    // The event names its service and pod: this test process's.
+    const service = systemInfo.serviceName ?? '';
     const of = (): SourceConnection | undefined =>
-      sourceRegistry.connections({ service: 'billing', area: 'sql' })[0];
+      sourceRegistry.connections({ service, area: 'sql' })[0];
     await until(() => of() !== undefined);
     expect(of()).toMatchObject({
-      service: 'billing',
+      service,
+      pod: systemInfo.hostname,
       area: 'sql',
       tech: 'sqlite',
       name: 'reports',
@@ -58,9 +63,10 @@ describe('[6.1] the data-source module', () => {
   });
 
   it('[6.1.2] equal digests show which services share a secret, without the secret', async () => {
-    await server.transport('billing').send('sql.opened', postgresOpened('main', 'pw-shared'));
-    await server.transport('orders').send('sql.opened', postgresOpened('main', 'pw-shared'));
-    await server.transport('audit').send('sql.opened', postgresOpened('main', 'pw-own'));
+    const transport = server.transport('billing');
+    await transport.send('sql.opened', postgresOpened('billing', 'main', 'pw-shared'));
+    await transport.send('sql.opened', postgresOpened('orders', 'main', 'pw-shared'));
+    await transport.send('sql.opened', postgresOpened('audit', 'main', 'pw-own'));
     const secrets = (
       await server.client().get<{ items: SharedDigest[] }>('/registry/sources/secrets')
     ).body.items;
@@ -75,6 +81,9 @@ describe('[6.1] the data-source module', () => {
   });
 
   it('[6.1.3] the connections are listed by service, a page at a time', async () => {
+    await server
+      .transport('billing')
+      .send('sql.opened', postgresOpened('billing', 'reports', 'pw-reports'));
     const page = (
       await server.client().get<{
         items: SourceConnection[];

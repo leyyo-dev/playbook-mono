@@ -25,7 +25,7 @@ const poll = async (
   channel: string,
   query: Record<string, string | undefined>,
 ): Promise<HookPollResponse> =>
-  (await server.client('billing').get<HookPollResponse>(`/leyyo/hooks/${channel}`, { query })).body;
+  (await server.client().get<HookPollResponse>(`/leyyo/hooks/${channel}`, { query })).body;
 
 describe('[4.1] the HTTP transport', () => {
   it('[4.1.1] send keeps the event on its channel, and a consumer reads it', async () => {
@@ -191,10 +191,10 @@ describe('[4.2] authentication', () => {
   });
 
   it('[4.2.2] a bearer token or an Api-Key of the config is let through', async () => {
-    await secured.client('billing', { token: 'token-2' }).post('/leyyo/hooks/demo.x', { a: 1 });
-    await secured.client('billing', { apiKey: 'key-1' }).post('/leyyo/hooks/demo.x', { a: 2 });
+    await secured.client({ token: 'token-2' }).post('/leyyo/hooks/demo.x', { a: 1 });
+    await secured.client({ apiKey: 'key-1' }).post('/leyyo/hooks/demo.x', { a: 2 });
     await expect(
-      secured.client('billing', { apiKey: 'wrong' }).post('/leyyo/hooks/demo.x', {}),
+      secured.client({ apiKey: 'wrong' }).post('/leyyo/hooks/demo.x', {}),
     ).rejects.toBeInstanceOf(UnauthorizedError);
   });
 });

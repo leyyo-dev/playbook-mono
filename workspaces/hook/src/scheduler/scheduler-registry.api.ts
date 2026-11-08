@@ -35,6 +35,8 @@ export class TriggerJobInput {
   @Body() @Field('unknown') payload?: unknown;
   @Body() @Field('boolean | undefined') isDryRun?: boolean;
   @Body() @Field('text | undefined') by?: string;
+  /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
+  @Body() @Field('text | undefined') service?: string;
 }
 
 /** Pauses a job, from a time until a time (ISO 8601), or at once until resumed. */
@@ -44,12 +46,16 @@ export class PauseJobInput {
   @Body() @Field('text | undefined') from?: string;
   @Body() @Field('text | undefined') until?: string;
   @Body() @Field('text | undefined') by?: string;
+  /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
+  @Body() @Field('text | undefined') service?: string;
 }
 
 /** Ends the pause of a job. */
 export class ResumeJobInput {
   @Path() @Field('text') job!: string;
   @Body() @Field('text | undefined') by?: string;
+  /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
+  @Body() @Field('text | undefined') service?: string;
 }
 
 /** The remote switch of a job. */
@@ -57,6 +63,8 @@ export class SwitchJobInput {
   @Path() @Field('text') job!: string;
   @Body() @Field('text | undefined') reason?: string;
   @Body() @Field('text | undefined') by?: string;
+  /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
+  @Body() @Field('text | undefined') service?: string;
 }
 
 /** Plans an activation or a deactivation of a job for a time. */
@@ -69,12 +77,16 @@ export class ScheduleChangeInput {
   @Body() @Field('text') at!: string;
   @Body() @Field('text | undefined') reason?: string;
   @Body() @Field('text | undefined') by?: string;
+  /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
+  @Body() @Field('text | undefined') service?: string;
 }
 
-/** A timed change of a job. */
-export class ChangePath {
+/** Removes a timed change of a job. */
+export class UnscheduleChangeInput {
   @Path() @Field('text') job!: string;
   @Path() @Field('text') changeId!: string;
+  /** The service that runs it, in the query (`?service=`): a `DELETE` has no body. */
+  @Field('text | undefined') service?: string;
 }
 
 /** Cancels a run. */
@@ -82,15 +94,21 @@ export class CancelRunInput {
   @Path() @Field('text') runId!: string;
   @Body() @Field('text | undefined') reason?: string;
   @Body() @Field('text | undefined') by?: string;
+  /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
+  @Body() @Field('text | undefined') service?: string;
 }
 
-/** A run, by its id. */
-export class RunPath {
+/** Clears a stuck run. */
+export class ClearRunInput {
   @Path() @Field('text') runId!: string;
+  /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
+  @Body() @Field('text | undefined') service?: string;
 }
 
-/** Stops or starts every job of every service. */
+/** Stops or starts every job of one service. */
 export class AllJobsInput {
+  /** The service whose jobs stop or start: required, so no call stops every service at once. */
+  @Body() @Field('text') service!: string;
   @Body() @Field('text | undefined') reason?: string;
   @Body() @Field('text | undefined') by?: string;
 }
@@ -99,6 +117,12 @@ export class AllJobsInput {
  * What the server learned of the schedulers, and the commands it queues for them (not under
  * `/leyyo/`, the application's own API). A command answers 202: it is queued on its channel
  * (`scheduler.trigger-job`, ...) and runs when a scheduler consumes it.
+ *
+ * Every command takes its target service as the field `service`, in the body like its other
+ * fields (in the query of the one `DELETE`), and the queued command carries it: a scheduler of
+ * another service skips it. Without it, a job command goes to the only known service that
+ * declares the job and a run command to the service of the known run; when the server knows no
+ * such service, the command reaches every service. `stop-all` and `start-all` require it.
  */
 @HttpApi('/registry/scheduler')
 export class SchedulerRegistryApi {
@@ -172,9 +196,9 @@ export class SchedulerRegistryApi {
 
   /** Queues `scheduler.unschedule-change`. */
   @Delete('/jobs/:job/changes/:changeId')
-  @Input(ChangePath)
+  @Input(UnscheduleChangeInput)
   @Status(202)
-  unschedule(input: ChangePath): Promise<QueuedCommand> {
+  unschedule(input: UnscheduleChangeInput): Promise<QueuedCommand> {
     return contract(input);
   }
 
@@ -188,13 +212,13 @@ export class SchedulerRegistryApi {
 
   /** Queues `scheduler.clear-run`. */
   @Post('/runs/:runId/clear')
-  @Input(RunPath)
+  @Input(ClearRunInput)
   @Status(202)
-  clear(input: RunPath): Promise<QueuedCommand> {
+  clear(input: ClearRunInput): Promise<QueuedCommand> {
     return contract(input);
   }
 
-  /** Queues `scheduler.stop-all`. */
+  /** Queues `scheduler.stop-all` for one service (`service` in the body). */
   @Post('/stop-all')
   @Input(AllJobsInput)
   @Status(202)
@@ -202,7 +226,7 @@ export class SchedulerRegistryApi {
     return contract(input);
   }
 
-  /** Queues `scheduler.start-all`. */
+  /** Queues `scheduler.start-all` for one service (`service` in the body). */
   @Post('/start-all')
   @Input(AllJobsInput)
   @Status(202)

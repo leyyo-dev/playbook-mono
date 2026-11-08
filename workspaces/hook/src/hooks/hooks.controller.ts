@@ -12,13 +12,8 @@ const textOf = (value: string | readonly string[] | undefined): string | undefin
 /** The channel of the path. */
 const channelOf = (request: HttpRequest): string => request.params['channel'] ?? '';
 
-/** The sender of an HTTP call: its service when it named itself. */
-const senderOf = (request: HttpRequest): HookSender => {
-  const service = request.headers['hook-service'];
-  return service === undefined || service === ''
-    ? { transport: 'http' }
-    : { transport: 'http', service };
-};
+/** The sender of an HTTP call; the events name their service themselves. */
+const SENDER: HookSender = { transport: 'http' };
 
 /**
  * The routes of the HTTP hook transport (`httpHookTransport` of `@leyyo/http`), the same for
@@ -35,14 +30,14 @@ export class HooksController {
   @Post('/:channel')
   @Status(204)
   async send(request: HttpRequest): Promise<void> {
-    await hookChannels.take(channelOf(request), request.body ?? {}, senderOf(request));
+    await hookChannels.take(channelOf(request), request.body ?? {}, SENDER);
   }
 
   /** `POST /leyyo/hooks/{channel}/request`: the answer is the body (200). */
   @Post('/:channel/request')
   @Status(200)
   request(request: HttpRequest): Promise<unknown> {
-    return hookChannels.answer(channelOf(request), request.body ?? {}, senderOf(request));
+    return hookChannels.answer(channelOf(request), request.body ?? {}, SENDER);
   }
 
   /** `GET /leyyo/hooks/{channel}?after=&mode=&group=&instance=`: the poll. */

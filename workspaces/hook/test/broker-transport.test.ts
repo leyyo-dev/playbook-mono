@@ -44,8 +44,10 @@ afterAll(async () => {
 });
 
 describe('[5.1] the broker transport', () => {
-  it('[5.1.1] an event on leyyo.{channel} reaches its module', async () => {
+  it('[5.1.1] an event on leyyo.{channel} reaches its module, with its own service and pod', async () => {
     await transport.send('cache.opened', {
+      service: 'billing',
+      pod: 'billing-7d9f-x2k',
       area: 'cache',
       tech: 'memory',
       name: 'main',
@@ -58,7 +60,8 @@ describe('[5.1] the broker transport', () => {
     });
     await until(() => sourceRegistry.connections({ area: 'cache' }).length === 1);
     expect(sourceRegistry.connections({ area: 'cache' })[0]).toMatchObject({
-      service: 'unknown',
+      service: 'billing',
+      pod: 'billing-7d9f-x2k',
       tech: 'memory',
       isOpen: true,
     });
@@ -75,7 +78,7 @@ describe('[5.1] the broker transport', () => {
     await expect(refused).rejects.toMatchObject({ params: { what: 'demo' } });
   });
 
-  it('[5.1.4] a failure of the server is a bare InternalServerError', async () => {
+  it('[5.1.4] a failure of the server is a bare InternalServerError (hookReplyTool.fail)', async () => {
     const refused = transport.request('demo.break', {});
     await expect(refused).rejects.toBeInstanceOf(InternalServerError);
     await expect(refused).rejects.not.toMatchObject({ params: { secret: 'kept inside' } });

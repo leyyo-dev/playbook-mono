@@ -24,12 +24,11 @@ const SOURCE_AREAS: readonly string[] = [
   'mqtt',
 ];
 
-/** The service of a connection whose sender did not name itself. */
-const UNKNOWN_SERVICE = 'unknown';
-
 /** A connection of a service, as its events told. */
 export interface SourceConnection {
   readonly service: string;
+  /** The process that opened it: the pod in Kubernetes. */
+  readonly pod: string;
   readonly area: string;
   readonly tech: string;
   readonly name: string;
@@ -51,6 +50,7 @@ export interface SourceConnection {
 /** A user of a secret digest: a field of a connection. */
 interface DigestUser {
   readonly service: string;
+  readonly pod: string;
   readonly area: string;
   readonly name: string;
   readonly field: string;
@@ -73,6 +73,14 @@ interface ConnectionFilter {
   readonly area?: string | undefined;
 }
 
+/** The fields every data-source event names its connection by. */
+interface SourceIdentity {
+  readonly service: string;
+  readonly pod: string;
+  readonly area: string;
+  readonly name: string;
+}
+
 const log = logger.named('leyyo.playbook.hook.sources');
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -89,9 +97,15 @@ const isDigest = (value: unknown): value is SecretDigest =>
   isText(value['keyId']) &&
   isText(value['value']);
 
+/** The service, pod, area and name of an event, or `undefined` when one is missing. */
+const identityOf = (data: Record<string, unknown>): SourceIdentity | undefined =>
+  isText(data['service']) && isText(data['pod']) && isText(data['area']) && isText(data['name'])
+    ? { service: data['service'], pod: data['pod'], area: data['area'], name: data['name'] }
+    : undefined;
+
 /**
  * The module of the data-source areas: the connections of every service from `{area}.opened` and
- * `{area}.closed`, kept in memory, and which services use the same secret (equal digests). It
+ * `{area}.closed` (each event names its service and pod), kept in memory, and which services use the same secret (equal digests). It
  * registers its channels on the hook plumbing with `register()` and answers the request
  * `sources.connections`.
  */
@@ -118,22 +132,19 @@ class SourceRegistry {
     );
   }
 
-  /** Takes `{area}.opened`; malformed data is dropped with a warning. */
+  /** Takes `{area}.opened`; malformed data (no service, pod, area or name) is dropped with a warning. */
   opened(data: unknown, sender: HookSender): void {
-    if (!isRecord(data) || !isText(data['area']) || !isText(data['name'])) {
+    const id = isRecord(data) ? identityOf(data) : undefined;
+    if (!isRecord(data) || id === undefined) {
       log.warn('malformed opened event dropped', { transport: sender.transport });
       return;
     }
     // Wire data: every field is checked, nothing is taken on trust from the type.
-    const { area, name } = data;
-    const service = sender.service ?? UNKNOWN_SERVICE;
     const section = data['config'];
     const sharedWith = data['sharedWith'];
-    this._connections.set(this._keyOf(service, area, name), {
-      service,
-      area,
+    this._connections.set(this._keyOf(id), {
+      ...id,
       tech: textOf(data['tech']),
-      name,
       driver: textOf(data['driver']),
       given: data['given'] === 'config' ? 'config' : 'options',
       ...(isRecord(section) && isText(section['fqn'])
@@ -157,11 +168,12 @@ class SourceRegistry {
 
   /** Takes `{area}.closed`; a connection never seen open is dropped. */
   closed(data: unknown, sender: HookSender): void {
-    if (!isRecord(data) || !isText(data['area']) || !isText(data['name'])) {
+    const id = isRecord(data) ? identityOf(data) : undefined;
+    if (!isRecord(data) || id === undefined) {
       log.warn('malformed closed event dropped', { transport: sender.transport });
       return;
     }
-    const key = this._keyOf(sender.service ?? UNKNOWN_SERVICE, data['area'], data['name']);
+    const key = this._keyOf(id);
     const known = this._connections.get(key);
     if (known !== undefined) {
       this._connections.set(key, {
@@ -173,7 +185,7 @@ class SourceRegistry {
     }
   }
 
-  /** The connections, by service, area and name. */
+  /** The connections, by service, pod, area and name. */
   connections(filter: ConnectionFilter = {}): readonly SourceConnection[] {
     return [...this._connections.values()]
       .filter(
@@ -181,9 +193,7 @@ class SourceRegistry {
           (filter.service === undefined || c.service === filter.service) &&
           (filter.area === undefined || c.area === filter.area),
       )
-      .sort((a, b) =>
-        `${a.service}|${a.area}|${a.name}`.localeCompare(`${b.service}|${b.area}|${b.name}`),
-      );
+      .sort((a, b) => this._keyOf(a).localeCompare(this._keyOf(b)));
   }
 
   /** Every secret digest of the connections with its users; the shared ones first. */
@@ -196,7 +206,7 @@ class SourceRegistry {
         }
         const key = `${value.keyId}:${value.value}`;
         const entry = byDigest.get(key) ?? { keyId: value.keyId, value: value.value, users: [] };
-        entry.users.push({ service: c.service, area: c.area, name: c.name, field });
+        entry.users.push({ service: c.service, pod: c.pod, area: c.area, name: c.name, field });
         byDigest.set(key, entry);
       }
     }
@@ -220,8 +230,8 @@ class SourceRegistry {
     };
   }
 
-  private _keyOf(service: string, area: string, name: string): string {
-    return `${service}|${area}|${name}`;
+  private _keyOf(id: SourceIdentity): string {
+    return `${id.service}|${id.pod}|${id.area}|${id.name}`;
   }
 }
 

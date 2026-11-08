@@ -18,8 +18,8 @@ export const keysOf = (keys: Readonly<Record<string, string>>): ConfigSource => 
 export interface TestServer {
   /** The address below the context path: `http://127.0.0.1:<port>/playbook-hook`. */
   readonly baseUrl: string;
-  /** A client of a service, naming itself with `Hook-Service`. */
-  client(service?: string, options?: { token?: string; apiKey?: string }): HttpClient;
+  /** A client, with a token or an API key when given. */
+  client(auth?: { token?: string; apiKey?: string }): HttpClient;
   /** The HTTP transport of an instance of a service (its group), polling every 20 ms. */
   transport(service?: string, instance?: string): HookTransport;
   /** Closes the server and forgets the providers. */
@@ -40,21 +40,18 @@ export async function startServer(
   });
   const address = await server.listen();
   const baseUrl = `http://127.0.0.1:${String(address.port)}/playbook-hook`;
-  const client = (service?: string, auth: { token?: string; apiKey?: string } = {}): HttpClient =>
+  const client = (auth: { token?: string; apiKey?: string } = {}): HttpClient =>
     new HttpClient({
       baseUrl,
       shouldSendCorrelationId: false,
-      headers: {
-        ...(service === undefined ? {} : { 'Hook-Service': service }),
-        ...(auth.apiKey === undefined ? {} : { 'Api-Key': auth.apiKey }),
-      },
+      headers: auth.apiKey === undefined ? {} : { 'Api-Key': auth.apiKey },
       ...(auth.token === undefined ? {} : { tokenProvider: () => auth.token }),
     });
   return {
     baseUrl,
     client,
     transport: (service, instance = 'pod-1') =>
-      httpHookTransport(client(service), {
+      httpHookTransport(client(), {
         pollMs: 20,
         ...(service === undefined ? {} : { group: service }),
         instance,
