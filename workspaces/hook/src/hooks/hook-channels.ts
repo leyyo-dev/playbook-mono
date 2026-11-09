@@ -63,7 +63,11 @@ class HookChannels {
       throw new DeveloperError(
         'leyyo.playbook.hook.duplicate-request',
         `${channel} has a request handler already`,
-        { channel },
+        {
+          channel,
+          hint: 'A request on a channel is answered by one handler; a second one would leave it unclear whose answer goes back.',
+          fix: `Register the handler of ${channel} once (in the module of its area), or answer the second kind of request on a channel of its own, e.g. hookChannels.onRequest('scheduler.jobs', handler).`,
+        },
       );
     }
     this._requests.set(channel, handler);
@@ -187,7 +191,11 @@ class HookChannels {
       throw new DeveloperError(
         'leyyo.playbook.hook.invalid-channel',
         `A channel is {area}.{event} in kebab-case: ${channel}`,
-        { channel },
+        {
+          channel,
+          hint: 'Channels are the names transports subscribe and poll by; each is its area and its event, dotted, in kebab-case.',
+          fix: "Name the channel {area}.{event} in kebab-case, e.g. hookChannels.onEvent('scheduler.started', handler).",
+        },
       );
     }
   }

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/playbook-hook",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "The reference server of Leyyo's hooks: the other side of the hook transports for every area, one module per area",
   "keywords": [
@@ -48,20 +48,20 @@
     "x:type": "tsc --noEmit"
   },
   "dependencies": {
-    "@leyyo/app-infra": "^0.1.10",
-    "@leyyo/broker": "^4.1.30",
-    "@leyyo/broker-nats": "^4.1.30",
-    "@leyyo/broker-rabbitmq": "^4.1.30",
-    "@leyyo/common-http": "^4.1.93",
-    "@leyyo/core": "^4.1.93",
-    "@leyyo/http": "^4.1.17",
-    "@leyyo/scheduler": "^4.1.13",
-    "@leyyo/server": "^4.1.35",
-    "@leyyo/server-node": "^4.1.35"
+    "@leyyo/app-infra": "^0.1.14",
+    "@leyyo/broker": "^4.1.35",
+    "@leyyo/broker-nats": "^4.1.35",
+    "@leyyo/broker-rabbitmq": "^4.1.35",
+    "@leyyo/common-http": "^4.1.127",
+    "@leyyo/core": "^4.1.127",
+    "@leyyo/http": "^4.1.21",
+    "@leyyo/scheduler": "^4.1.17",
+    "@leyyo/server": "^4.1.43",
+    "@leyyo/server-node": "^4.1.43"
   },
   "devDependencies": {
-    "@leyyo/http-axios": "^4.1.17",
-    "@leyyo/sql": "^4.1.20",
-    "@leyyo/sql-sqlite": "^4.1.20"
+    "@leyyo/http-axios": "^4.1.21",
+    "@leyyo/sql": "^4.1.25",
+    "@leyyo/sql-sqlite": "^4.1.25"
   }
 }
