@@ -136,7 +136,7 @@ field of the command it fills.
 ### Why its FQNs start with `leyyo.`
 
 `/leyyo/` is Leyyo's: `@leyyo/server` refuses a route there unless its controller's FQN starts
-with `leyyo.` (`leyyo.server.reserved-path`), so an application never takes a path of Leyyo's
+with `leyyo.` (`leyyo.http.reserved-path`), so an application never takes a path of Leyyo's
 contracts. This application is the other side of one of them, so the whole application is in
 Leyyo's scope: every FQN of it is under `leyyo.playbook.hook`, and its controller
 `leyyo.playbook.hook.hooks.HooksController` serves `/leyyo/hooks` through the server's normal
