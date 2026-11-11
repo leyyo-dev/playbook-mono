@@ -1,6 +1,6 @@
 import { packageGuard } from '@leyyo/core';
 
-// Imported first by the entry point, so a second copy fails before any of its code runs. Without
-// the module URL: with it, core's attach guard counts the application's own src/ as a package
-// and refuses the attaches of `HookAppSetup` (docs/todo.md).
-packageGuard.register('@leyyo/playbook-hook');
+// Imported first by the entry point, so a second copy fails before any of its code runs. With the
+// module URL, so the application's texts are found (txt.1.7); as the application, so its own src/
+// is no package and may attach (prv.6.5). Under Vitest the main script is not this package.
+packageGuard.register('@leyyo/playbook-hook', import.meta.url, { isApplication: true });
