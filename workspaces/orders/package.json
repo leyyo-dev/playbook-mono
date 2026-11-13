@@ -1,0 +1,63 @@
+{
+  "name": "@leyyo/playbook-orders",
+  "version": "0.1.8",
+  "private": true,
+  "description": "An orders API that shows the API documents of Leyyo: OpenAPI with seeded samples of every parameter, body and answer, and Swagger UI",
+  "keywords": [
+    "leyyo",
+    "playbook",
+    "orders",
+    "openapi",
+    "typescript",
+    "x-bare-app",
+    "x-mr-child"
+  ],
+  "homepage": "https://github.com/leyyonet/playbook-mono#readme",
+  "bugs": {
+    "url": "https://github.com/leyyonet/playbook-mono/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leyyonet/playbook-mono.git",
+    "directory": "workspaces/orders"
+  },
+  "license": "ISC",
+  "author": {
+    "name": "Mustafa Yelmer"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --check .",
+    "format:fix": "prettier --write .",
+    "test:fix": "vitest run --update",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run x:type && npm run lint && npm run format && npm run test",
+    "fix": "npm run format:fix && npm run lint:fix",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist",
+    "dev": "tsx watch --conditions=@leyyo/playbook-mono --env-file-if-exists=.env src/main.ts",
+    "start": "node --env-file-if-exists=.env dist/main.js",
+    "x:type": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@leyyo/app-infra": "^0.1.31",
+    "@leyyo/common-http": "^4.1.211",
+    "@leyyo/core": "^4.1.211",
+    "@leyyo/doc": "^4.1.37",
+    "@leyyo/doc-openapi": "^4.1.37",
+    "@leyyo/doc-swagger-ui": "^4.1.37",
+    "@leyyo/rule-format": "^4.1.30",
+    "@leyyo/rule-validator": "^4.1.30",
+    "@leyyo/rule-zod": "^4.1.30",
+    "@leyyo/server": "^4.1.57",
+    "@leyyo/server-node": "^4.1.57"
+  }
+}

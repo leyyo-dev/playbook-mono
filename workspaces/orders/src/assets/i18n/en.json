@@ -1,0 +1,8 @@
+{
+  "leyyo.playbook.orders.OrderStatus": {
+    "draft": "Draft",
+    "paid": "Paid",
+    "shipped": "Shipped",
+    "cancelled": "Cancelled"
+  }
+}

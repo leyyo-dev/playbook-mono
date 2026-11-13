@@ -34,9 +34,10 @@ real service, from its config to its tests. Small pieces live in leyyo/samples-m
 workspace is a whole application. Applications are never published to npm: every workspace is
 `"private": true` and has no publish script. All workspaces share one version.
 
-| Workspace | Folder            | Package                | What it is                                                                    |
-| --------- | ----------------- | ---------------------- | ----------------------------------------------------------------------------- |
-| hook      | `workspaces/hook` | `@leyyo/playbook-hook` | the reference server of Leyyo's hooks: every area, one module per area (7250) |
+| Workspace | Folder              | Package                  | What it is                                                                    |
+| --------- | ------------------- | ------------------------ | ----------------------------------------------------------------------------- |
+| hook      | `workspaces/hook`   | `@leyyo/playbook-hook`   | the reference server of Leyyo's hooks: every area, one module per area (7250) |
+| orders    | `workspaces/orders` | `@leyyo/playbook-orders` | an orders API with its OpenAPI document, samples and Swagger UI (7251)        |
 
 ## Commands
 

@@ -22,7 +22,8 @@
   },
   "type": "module",
   "workspaces": [
-    "workspaces/hook"
+    "workspaces/hook",
+    "workspaces/orders"
   ],
   "engines": {
     "node": ">=26"

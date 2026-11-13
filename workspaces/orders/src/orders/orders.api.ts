@@ -1,0 +1,123 @@
+import { Email, Field, Fqn, Input, Output, Secret } from '@leyyo/core';
+import {
+  Body,
+  contract,
+  Get,
+  Header,
+  HttpApi,
+  HttpList,
+  Path,
+  PageQuery,
+  Post,
+  Throws,
+} from '@leyyo/common-http';
+import { Example, Summary, Tag } from '@leyyo/doc';
+import { IsCountry, IsCurrency, IsLocale } from '@leyyo/rule-format';
+import {
+  IsIban,
+  IsPhoneNumber,
+  IsUuid,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from '@leyyo/rule-validator';
+import { NotFoundError } from '@leyyo/core';
+import type { OrderStatus } from '../order-status.ts';
+
+/** Where an order goes. */
+@Fqn('leyyo.playbook.orders.Address')
+export class AddressDto {
+  @Field('text') @MaxLength(60) street!: string;
+  @Example('Istanbul') @Example('Ankara') @Field('text') city!: string;
+  /** Two letters of ISO 3166-1. */
+  @Field('text') @IsCountry() country!: string;
+  @Field('text | undefined') @MinLength(5) @MaxLength(5) zip?: string;
+}
+
+/** One product of an order. */
+@Fqn('leyyo.playbook.orders.OrderLine')
+export class OrderLineDto {
+  @Field('text') @IsUuid() productId!: string;
+  @Field('integer') @Min(1) @Max(99) quantity!: number;
+  @Field('number') @Min(0) price!: number;
+  @Field('text') @IsCurrency() currency!: string;
+}
+
+/** What a client sends to place an order; the example of the class fills `note`. */
+@Fqn('leyyo.playbook.orders.NewOrder')
+@Example({ note: 'Leave it at the door' })
+export class NewOrderDto {
+  /** Sent again with the same key, the order is placed once. */
+  @Header('Idempotency-Key') @Field('text') @IsUuid() idempotencyKey!: string;
+  @Body() @Field('text') @Email() email!: string;
+  @Body() @Field('text') @IsPhoneNumber() phone!: string;
+  @Body() @Field('leyyo.playbook.orders.Address') address!: AddressDto;
+  @Body() @Field('leyyo.playbook.orders.OrderLine[]') lines!: OrderLineDto[];
+  @Body() @Example('gift') @Example('express') @Field('List<text> | undefined') tags?: string[];
+  @Body() @Field('text | undefined') note?: string;
+  /** The account the refunds go to. */
+  @Body() @Field('text | undefined') @IsIban() refundIban?: string;
+  /** The token of the card at the payment provider; never logged. */
+  @Body() @Field('text') @Secret() @MinLength(8) paymentToken!: string;
+}
+
+/** An order as the shop keeps it. */
+@Fqn('leyyo.playbook.orders.Order')
+export class OrderDto {
+  @Field('text') @IsUuid() id!: string;
+  @Field('leyyo.playbook.orders.OrderStatus') status!: OrderStatus;
+  @Field('text') @Email() email!: string;
+  @Field('leyyo.playbook.orders.Address') address!: AddressDto;
+  @Field('leyyo.playbook.orders.OrderLine[]') lines!: OrderLineDto[];
+  @Field('number') @Min(0) total!: number;
+  @Field('date') createdAt!: Date;
+}
+
+/** The order a route is about. */
+@Fqn('leyyo.playbook.orders.OrderId')
+export class OrderIdDto {
+  @Path() @Field('text') @IsUuid() orderId!: string;
+}
+
+/** The orders to list: `limit`, `offset` and the filters. */
+@Fqn('leyyo.playbook.orders.OrderQuery')
+export class OrderQuery extends PageQuery {
+  @Field('leyyo.playbook.orders.OrderStatus | undefined') status?: OrderStatus;
+  @Field('text | undefined') @IsCountry() country?: string;
+  /** The language of the texts of the answer. */
+  @Header('Accept-Language') @Field('text | undefined') @IsLocale() language?: string;
+}
+
+/** The orders of the shop. */
+@HttpApi('/orders')
+@Tag('orders')
+export class OrdersApi {
+  /** The orders, newest first (`limit`, `offset`). */
+  @Get()
+  @Summary('Lists the orders')
+  @Input(OrderQuery)
+  @Output(HttpList.type(OrderDto))
+  list(input: OrderQuery): Promise<HttpList<OrderDto>> {
+    return contract(input);
+  }
+
+  /** One order. */
+  @Get('/:orderId')
+  @Summary('One order')
+  @Input(OrderIdDto)
+  @Output(OrderDto)
+  @Throws(NotFoundError)
+  one(input: OrderIdDto): Promise<OrderDto> {
+    return contract(input);
+  }
+
+  /** Places an order. */
+  @Post()
+  @Summary('Places an order')
+  @Input(NewOrderDto)
+  @Output(OrderDto)
+  create(input: NewOrderDto): Promise<OrderDto> {
+    return contract(input);
+  }
+}
