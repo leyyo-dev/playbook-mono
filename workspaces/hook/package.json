@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/playbook-hook",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "The reference server of Leyyo's hooks: the other side of the hook transports for every area, one module per area",
   "keywords": [
