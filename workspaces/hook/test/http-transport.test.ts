@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { UnauthorizedError } from '@leyyo/core';
+import { DeveloperError, UnauthorizedError } from '@leyyo/core';
 import { hookChannels } from '../src/index.ts';
+import { hookAuthPolicy } from '../src/hooks/hook-auth.ts';
 import { HookChannelInvalidError } from '../src/hooks/errors/hook-channel-invalid.error.ts';
 import { HookChannelUnknownError } from '../src/hooks/errors/hook-channel-unknown.error.ts';
 import type { HookPollResponse } from '@leyyo/http';
@@ -196,5 +197,39 @@ describe('[4.2] authentication', () => {
     await expect(
       secured.client({ apiKey: 'wrong' }).post('/leyyo/hooks/demo.x', {}),
     ).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+});
+
+describe('[4.3] without credentials outside a developer machine', () => {
+  let closed: TestServer;
+
+  beforeAll(async () => {
+    await server.close();
+    closed = await startServer({ IS_LOCAL: 'false' });
+  });
+
+  afterAll(async () => {
+    await closed.close();
+    server = await startServer();
+  });
+
+  it('[4.3.1] every route answers 401', async () => {
+    expect(hookAuthPolicy.isOpen()).toBe(false);
+    await expect(closed.transport('billing').send('demo.x', {})).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+    await expect(closed.client().get('/registry/sources/connections')).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+  });
+
+  it('[4.3.2] the start fails with leyyo.playbook.hook.no-credentials', () => {
+    let code: string | undefined;
+    try {
+      hookAuthPolicy.check();
+    } catch (e) {
+      code = e instanceof DeveloperError ? e.code : undefined;
+    }
+    expect(code).toBe('leyyo.playbook.hook.no-credentials');
   });
 });

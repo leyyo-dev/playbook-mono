@@ -1,32 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createServer } from 'node:net';
 import { config, lifecycle, provider } from '@leyyo/core';
 import { scheduler } from '@leyyo/scheduler';
 import { httpServer } from '@leyyo/server';
 import { hookChannels } from '../src/index.ts';
+import { freePort } from '../../../test/support.ts';
 import { keysOf } from './server.ts';
 
 // The application imports `@leyyo/scheduler` (its command channels and types), so the package's
 // host joins the lifecycle; without a job and a timing provider it must start nothing.
 const start = vi.spyOn(scheduler, 'start');
 
-/** A port nobody listens on: `PRJ_PORT` takes 1-65535, not 0. */
-const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address();
-      const port = typeof address === 'object' && address !== null ? address.port : 0;
-      probe.close(() => {
-        resolve(port);
-      });
-    });
-  });
-
 beforeAll(async () => {
   const port = String(await freePort());
-  config.load({ sources: [keysOf({ PRJ_HOST: '127.0.0.1', PRJ_PORT: port })] });
+  config.load({ sources: [keysOf({ IS_LOCAL: 'true', PRJ_HOST: '127.0.0.1', PRJ_PORT: port })] });
   await lifecycle.start();
 });
 

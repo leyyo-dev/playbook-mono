@@ -4,5 +4,8 @@
     "paid": "Paid",
     "shipped": "Shipped",
     "cancelled": "Cancelled"
+  },
+  "leyyo.playbook.orders.error": {
+    "IdempotencyKeyReusedError": "The Idempotency-Key was already used for another order"
   }
 }

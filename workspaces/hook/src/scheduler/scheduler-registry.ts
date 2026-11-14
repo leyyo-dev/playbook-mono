@@ -169,11 +169,23 @@ class SchedulerRegistry {
     );
   }
 
-  /** Takes `scheduler.announced`; an older version of a service than the known one is ignored. */
+  /**
+   * Takes `scheduler.announced`; an older version of a service than the known one is ignored.
+   * Wire data: a job that is not an object with a `job` name is left out, before anything changes.
+   */
   announced(data: unknown, sender: HookSender): void {
     if (!isRecord(data) || !isText(data['pod']) || !Array.isArray(data['jobs'])) {
       log.warn('malformed announcement dropped', { transport: sender.transport });
       return;
+    }
+    const jobs = (data['jobs'] as unknown[]).filter(
+      (j): j is JobDeclaration => isRecord(j) && isText(j['job']),
+    );
+    if (jobs.length < data['jobs'].length) {
+      log.warn('malformed jobs of an announcement dropped', {
+        transport: sender.transport,
+        dropped: data['jobs'].length - jobs.length,
+      });
     }
     const service = textOf(data['service']) ?? UNKNOWN_SERVICE;
     const version = textOf(data['version']) ?? '';
@@ -188,18 +200,16 @@ class SchedulerRegistry {
       state.jobs.clear();
       state.version = version;
     }
-    for (const job of data['jobs'] as JobDeclaration[]) {
-      if (isText(job.job)) {
-        const known = state.jobs.get(job.job);
-        state.jobs.set(job.job, {
-          ...job,
-          service,
-          ...(known?.control === undefined ? {} : { control: known.control }),
-          ...(known?.controlChangedAt === undefined
-            ? {}
-            : { controlChangedAt: known.controlChangedAt }),
-        });
-      }
+    for (const job of jobs) {
+      const known = state.jobs.get(job.job);
+      state.jobs.set(job.job, {
+        ...job,
+        service,
+        ...(known?.control === undefined ? {} : { control: known.control }),
+        ...(known?.controlChangedAt === undefined
+          ? {}
+          : { controlChangedAt: known.controlChangedAt }),
+      });
     }
     const at = textOf(data['at']);
     state.pods.set(pod, { pod, runIds: [], ...(at === undefined ? {} : { announcedAt: at }) });

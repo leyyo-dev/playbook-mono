@@ -1,29 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createServer } from 'node:net';
-import { config, lifecycle, provider, type ConfigSource } from '@leyyo/core';
+import { config, envSource, lifecycle, provider } from '@leyyo/core';
 import { httpServer } from '@leyyo/server';
 import { orderStore } from '../src/index.ts';
-
-/** A config source of a test, from a map of keys. */
-const keysOf = (keys: Readonly<Record<string, string>>): ConfigSource => ({
-  name: 'test',
-  keys: () => Object.keys(keys),
-  get: (key: string) => keys[key],
-});
-
-/** A port nobody listens on: `PRJ_PORT` takes 1-65535, not 0. */
-const freePort = (): Promise<number> =>
-  new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address();
-      const port = typeof address === 'object' && address !== null ? address.port : 0;
-      probe.close(() => {
-        resolve(port);
-      });
-    });
-  });
+import { freePort } from '../../../test/support.ts';
 
 type Json = Record<string, unknown>;
 
@@ -32,12 +11,26 @@ const exampleOf = (part: unknown): Json =>
   (part as { content: Record<string, { example: Json }> }).content['application/json']?.example ??
   {};
 
+// The keys of two customers.
+const ALICE = 'alice-key-0001';
+const BOB = 'bob-key-0002';
+
 let baseUrl = '';
 let doc: Json = {};
 
 beforeAll(async () => {
   const port = String(await freePort());
-  config.load({ sources: [keysOf({ PRJ_HOST: '127.0.0.1', PRJ_PORT: port })] });
+  config.load({
+    sources: [
+      envSource({
+        env: {
+          PRJ_HOST: '127.0.0.1',
+          PRJ_PORT: port,
+          ORDERS_API_KEYS: `alice:${ALICE};bob:${BOB};broken`,
+        },
+      }),
+    ],
+  });
   await lifecycle.start();
   baseUrl = `http://127.0.0.1:${port}/playbook-orders`;
   doc = (await (await fetch(`${baseUrl}/infra/openapi.json`)).json()) as Json;
@@ -90,12 +83,84 @@ describe('[1.1] the OpenAPI document', () => {
       headers: {
         'content-type': 'application/json',
         'idempotency-key': String(key?.['example']),
+        'api-key': ALICE,
       },
       body: JSON.stringify(exampleOf(create['requestBody'])),
     });
     expect(reply.status).toBe(201);
     const order = (await reply.json()) as Json;
-    const read = await fetch(`${baseUrl}/orders/${String(order['id'])}`);
+    const read = await fetch(`${baseUrl}/orders/${String(order['id'])}`, {
+      headers: { 'api-key': ALICE },
+    });
     expect(((await read.json()) as Json)['email']).toBe(order['email']);
+  });
+});
+
+/** The sample body of `POST /orders`, with changes. */
+const sampleOrder = (changes: Json = {}): Json => {
+  const paths = doc['paths'] as Record<string, Record<string, Json>>;
+  return { ...exampleOf(paths['/playbook-orders/orders']?.['post']?.['requestBody']), ...changes };
+};
+
+/** Places an order as a customer under an idempotency key. */
+const place = (apiKey: string, key: string, body: Json): Promise<Response> =>
+  fetch(`${baseUrl}/orders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'idempotency-key': key, 'api-key': apiKey },
+    body: JSON.stringify(body),
+  });
+
+describe('[1.2] the customers of the orders', () => {
+  it('[1.2.1] without a key of ORDERS_API_KEYS every orders route answers 401', async () => {
+    expect((await fetch(`${baseUrl}/orders`)).status).toBe(401);
+    expect((await fetch(`${baseUrl}/orders`, { headers: { 'api-key': 'wrong' } })).status).toBe(
+      401,
+    );
+    // A malformed entry of the config is no key.
+    expect((await fetch(`${baseUrl}/orders`, { headers: { 'api-key': 'broken' } })).status).toBe(
+      401,
+    );
+    const key = crypto.randomUUID();
+    expect((await place('', key, sampleOrder())).status).toBe(401);
+    expect((await fetch(`${baseUrl}/infra/openapi.json`)).status).toBe(200);
+  });
+
+  it('[1.2.2] a customer lists and reads only its own orders', async () => {
+    const mine = (await (await place(BOB, crypto.randomUUID(), sampleOrder())).json()) as Json;
+    const listOf = async (apiKey: string): Promise<string[]> =>
+      (
+        (await // fetch sends `Accept-Language: *`, which is no locale.
+        (
+          await fetch(`${baseUrl}/orders`, {
+            headers: { 'api-key': apiKey, 'accept-language': 'en' },
+          })
+        ).json()) as { items: Json[] }
+      ).items.map((o) => String(o['id']));
+    expect(await listOf(BOB)).toEqual([mine['id']]);
+    expect(await listOf(ALICE)).not.toContain(mine['id']);
+    const read = (apiKey: string): Promise<Response> =>
+      fetch(`${baseUrl}/orders/${String(mine['id'])}`, { headers: { 'api-key': apiKey } });
+    expect((await read(BOB)).status).toBe(200);
+    expect((await read(ALICE)).status).toBe(404);
+  });
+
+  it('[1.2.3] an idempotency key is the customer’s own and holds one order', async () => {
+    const key = crypto.randomUUID();
+    const first = await place(ALICE, key, sampleOrder());
+    expect(first.status).toBe(201);
+    const id = ((await first.json()) as Json)['id'];
+    // The same key with the same order: the first order again.
+    const again = await place(ALICE, key, sampleOrder());
+    expect(((await again.json()) as Json)['id']).toBe(id);
+    // The same key with another order: refused.
+    const other = await place(ALICE, key, sampleOrder({ note: 'another order' }));
+    expect(other.status).toBe(422);
+    expect(((await other.json()) as Json)['name']).toBe(
+      'leyyo.playbook.orders.IdempotencyKeyReusedError',
+    );
+    // Another customer with the same key places its own order.
+    const bob = await place(BOB, key, sampleOrder({ note: 'another order' }));
+    expect(bob.status).toBe(201);
+    expect(((await bob.json()) as Json)['id']).not.toBe(id);
   });
 });

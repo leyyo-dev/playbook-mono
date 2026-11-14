@@ -31,6 +31,8 @@ Docker catalog.
 - Vitest; tests live in each workspace's `test/` folder as `*.test.ts`, with hierarchical ids
   (`[1.1.2] ...`). They drive an application through the real clients of Leyyo (an `HttpClient`
   with its transports, a memory broker, an in-memory SQLite), never through mocks of its own code.
+- Helpers both applications' tests use (`freePort`) live in the root's `test/support.ts`; config
+  keys of a test go through `envSource({ env })` of `@leyyo/core`.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
 - A test process is one service: `systemInfo.serviceName`, the workspace's package name without
   its scope. Another service is played by events that name it (`service`, `pod`); a command for

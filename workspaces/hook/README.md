@@ -151,8 +151,10 @@ the controller of `/leyyo/hooks`, as an implementation of Leyyo's contract.
 | `HOOK_TOKENS`   | `Authorization: Bearer <token>`, `;`-separated |
 | `HOOK_API_KEYS` | `Api-Key: <key>`, `;`-separated                |
 
-Both are secrets. With neither set, **every route is open: for development only**. Every route
-of the application is checked, the registry API too (it shows digests and queues commands).
+Both are secrets. With neither set, **every route is open only on a developer machine
+(`IS_LOCAL=true`)**; anywhere else the start fails with `leyyo.playbook.hook.no-credentials`, and
+a route reached without a start answers 401. Every route of the application is checked, the
+registry API too (it shows digests and queues commands).
 
 ## The broker side
 
@@ -174,6 +176,7 @@ catalog).
 | `PRJ_SUB_DOMAIN`      |                 | the subdomain, when it has one                 |
 | `PRJ_HOST`            | `0.0.0.0`       | the address it listens on                      |
 | `PRJ_PORT`            | `7250`          | the port it listens on                         |
+| `IS_LOCAL`            | `false`         | a developer machine: the routes may run open   |
 | `HOOK_TOKENS`         |                 | bearer tokens (secret)                         |
 | `HOOK_API_KEYS`       |                 | API keys (secret)                              |
 | `HOOK_RETENTION`      | `1000`          | items kept per channel                         |

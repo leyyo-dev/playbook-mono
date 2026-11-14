@@ -227,3 +227,21 @@ describe('[7.2] commands name their target service', () => {
     expect(unschedule.body.service).toBe('orders');
   });
 });
+
+describe('[7.3] malformed announcements', () => {
+  it('[7.3.1] jobs that are not objects with a name are left out; the call does not fail', async () => {
+    await hookChannels.take(
+      'scheduler.announced',
+      {
+        service: 'malformed',
+        version: '1.0.0',
+        pod: 'm-1',
+        jobs: [null, 7, 'text', [], { job: '' }, { description: 'no name' }, { job: 'GoodJob' }],
+      },
+      { transport: 'http' },
+    );
+    const state = schedulerRegistry.services().find((s) => s.service === 'malformed');
+    expect(state?.jobs.map((j) => j.job)).toEqual(['GoodJob']);
+    expect(state?.pods.map((p) => p.pod)).toEqual(['m-1']);
+  });
+});

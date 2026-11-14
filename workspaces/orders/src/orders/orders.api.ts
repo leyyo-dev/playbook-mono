@@ -24,6 +24,7 @@ import {
 } from '@leyyo/rule-validator';
 import { NotFoundError } from '@leyyo/core';
 import type { OrderStatus } from '../order-status.ts';
+import { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
 
 /** Where an order goes. */
 @Fqn('leyyo.playbook.orders.Address')
@@ -48,7 +49,10 @@ export class OrderLineDto {
 @Fqn('leyyo.playbook.orders.NewOrder')
 @Example({ note: 'Leave it at the door' })
 export class NewOrderDto {
-  /** Sent again with the same key, the order is placed once. */
+  /**
+   * Sent again with the same key and the same order, the order is placed once; the same key with
+   * another order is a 422. Each customer has its own keys.
+   */
   @Header('Idempotency-Key') @Field('text') @IsUuid() idempotencyKey!: string;
   @Body() @Field('text') @Email() email!: string;
   @Body() @Field('text') @IsPhoneNumber() phone!: string;
@@ -93,7 +97,7 @@ export class OrderQuery extends PageQuery {
 @HttpApi('/orders')
 @Tag('orders')
 export class OrdersApi {
-  /** The orders, newest first (`limit`, `offset`). */
+  /** The orders of the caller's customer, newest first (`limit`, `offset`). */
   @Get()
   @Summary('Lists the orders')
   @Input(OrderQuery)
@@ -102,7 +106,7 @@ export class OrdersApi {
     return contract(input);
   }
 
-  /** One order. */
+  /** One order of the caller's customer. */
   @Get('/:orderId')
   @Summary('One order')
   @Input(OrderIdDto)
@@ -117,6 +121,7 @@ export class OrdersApi {
   @Summary('Places an order')
   @Input(NewOrderDto)
   @Output(OrderDto)
+  @Throws(IdempotencyKeyReusedError)
   create(input: NewOrderDto): Promise<OrderDto> {
     return contract(input);
   }

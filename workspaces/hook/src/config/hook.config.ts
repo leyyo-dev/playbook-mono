@@ -3,7 +3,8 @@ import { FQN } from '../fqn.ts';
 
 /**
  * The hook routes (`HOOK_*`): who may call them and how much each channel keeps. Without tokens
- * and API keys the routes are open, for development only.
+ * and API keys the routes are open only on a developer machine (`IS_LOCAL=true`); anywhere else
+ * the start fails.
  */
 @Config(FQN.of('HookConfig'), { prefix: 'HOOK' })
 export class HookConfig {

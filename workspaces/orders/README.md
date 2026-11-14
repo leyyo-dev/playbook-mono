@@ -28,16 +28,30 @@ An orders API of a shop that shows the API documents of Leyyo: the OpenAPI docum
 (`@leyyo/doc-openapi`) with a sample of every parameter, request body and answer, and Swagger UI
 next to it (`@leyyo/doc-swagger-ui`).
 
-| Route                     | What it does                                          |
-| ------------------------- | ----------------------------------------------------- |
-| `GET /orders`             | the orders, newest first (`limit`, `offset`, filters) |
-| `GET /orders/:orderId`    | one order                                             |
-| `POST /orders`            | places an order, once per `Idempotency-Key`           |
-| `GET /infra/openapi.json` | the OpenAPI document                                  |
-| `GET /infra/openapi`      | Swagger UI                                            |
+| Route                     | What it does                                                   |
+| ------------------------- | -------------------------------------------------------------- |
+| `GET /orders`             | the caller's orders, newest first (`limit`, `offset`, filters) |
+| `GET /orders/:orderId`    | one order of the caller                                        |
+| `POST /orders`            | places an order, once per `Idempotency-Key` of the caller      |
+| `GET /infra/openapi.json` | the OpenAPI document                                           |
+| `GET /infra/openapi`      | Swagger UI                                                     |
 
 Every path is below `PRJ_CONTEXT_PATH` (`/playbook-orders`); the server listens on `PRJ_PORT`
 (7251).
+
+## Customers
+
+The orders routes answer only a customer of `ORDERS_API_KEYS` (`{customer}:{key}`, separated by
+`;`, a secret), who sends its key in `Api-Key`; without a key, with a wrong one, or with no keys
+configured they answer 401 (`@OrdersAuth`, `src/orders/orders-auth.ts`). The check writes the
+customer where a security package writes the caller (`AUTH_CLAIMS.sub` of `@leyyo/core`); an
+application with `@leyyo/security` puts `@Authenticate` there instead. A customer lists and reads
+only its own orders; another customer's order is a 404.
+
+An `Idempotency-Key` belongs to the customer that sent it: the same key with the same order gives
+the first order again, the same key with another order is 422 `IdempotencyKeyReusedError`, and
+two customers never share a key. The documents (`/infra/openapi.json`, `/infra/openapi`) stay
+open.
 
 ## The samples
 
@@ -60,8 +74,8 @@ the sample of `POST /orders` to the server: the samples of a request are a reque
 leyyo start -w orders
 ```
 
-Then open `http://localhost:7251/playbook-orders/infra/openapi`. The orders are kept in memory; a
-restart forgets them.
+Then open `http://localhost:7251/playbook-orders/infra/openapi`, with `ORDERS_API_KEYS` set in
+`.env` and the key sent as `Api-Key`. The orders are kept in memory; a restart forgets them.
 
 `OrdersAppSetup` attaches the server and the document in its `@OnBootstrap` hook, once the config
 is loaded. The hosts of the document and of Swagger UI add their routes when the application gets
