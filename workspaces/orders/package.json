@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/playbook-orders",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "private": true,
   "description": "An orders API that shows the API documents of Leyyo: OpenAPI with seeded samples of every parameter, body and answer, and Swagger UI",
   "keywords": [
@@ -48,16 +48,16 @@
     "x:type": "tsc --noEmit"
   },
   "dependencies": {
-    "@leyyo/app-infra": "^0.1.35",
+    "@leyyo/app-infra": "^0.1.36",
     "@leyyo/common-http": "^4.1.211",
     "@leyyo/core": "^4.1.211",
-    "@leyyo/doc": "^4.1.39",
-    "@leyyo/doc-openapi": "^4.1.39",
-    "@leyyo/doc-swagger-ui": "^4.1.39",
-    "@leyyo/rule-format": "^4.1.30",
-    "@leyyo/rule-validator": "^4.1.30",
-    "@leyyo/rule-zod": "^4.1.30",
-    "@leyyo/server": "^4.1.64",
-    "@leyyo/server-node": "^4.1.64"
+    "@leyyo/doc": "^4.1.40",
+    "@leyyo/doc-openapi": "^4.1.40",
+    "@leyyo/doc-swagger-ui": "^4.1.40",
+    "@leyyo/rule-format": "^4.1.33",
+    "@leyyo/rule-validator": "^4.1.33",
+    "@leyyo/rule-zod": "^4.1.33",
+    "@leyyo/server": "^4.1.65",
+    "@leyyo/server-node": "^4.1.65"
   }
 }
