@@ -2,7 +2,7 @@
 
 A Leyyo monorepo (the leyyo `mon` rules) of example applications. Each application lives in
 `workspaces/<role>` as `@leyyo/playbook-<role>` (`x-bare-app` + `x-mr-child`); the root
-`workspaces` field lists them. They share one version and are never published: every workspace is
+`workspaces` field lists them. They version on their own and are never published: every workspace is
 `"private": true` and has no publish script. The developer tools (bump, commit, banner, generate,
 start) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs needs it.
 

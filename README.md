@@ -32,7 +32,7 @@
 Full, runnable example applications of the Leyyo platform: each one shows how Leyyo is used in a
 real service, from its config to its tests. Small pieces live in leyyo/samples-mono; here every
 workspace is a whole application. Applications are never published to npm: every workspace is
-`"private": true` and has no publish script. All workspaces share one version.
+`"private": true` and has no publish script. Each workspace versions on its own.
 
 | Workspace | Folder              | Package                  | What it is                                                                    |
 | --------- | ------------------- | ------------------------ | ----------------------------------------------------------------------------- |
