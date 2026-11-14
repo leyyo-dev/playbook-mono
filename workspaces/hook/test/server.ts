@@ -1,15 +1,12 @@
 import { vi } from 'vitest';
-import { config, envSource, provider, type ConfigSource } from '@leyyo/core';
+import { config, provider } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { HttpClient, httpHookTransport } from '@leyyo/http';
 import { AxiosProvider } from '@leyyo/http-axios';
 import type { HookTransport } from '@leyyo/core';
 import { httpServer } from '@leyyo/server';
 import { NodeHttpProvider } from '@leyyo/server-node';
 import { HooksController, SchedulerRegistryController, SourcesController } from '../src/index.ts';
-
-/** A config source of a test, from a map of keys. */
-export const keysOf = (keys: Readonly<Record<string, string>>): ConfigSource =>
-  envSource({ env: { ...keys } });
 
 /** The server of a test file: every controller of the application on a free port. */
 export interface TestServer {
@@ -30,7 +27,7 @@ export interface TestServer {
 export async function startServer(
   keys: Readonly<Record<string, string>> = {},
 ): Promise<TestServer> {
-  config.load({ sources: [keysOf({ IS_LOCAL: 'true', ...keys })] });
+  config.load({ sources: [testTool.source({ IS_LOCAL: 'true', ...keys })] });
   AxiosProvider.create().client({ timeoutMs: 5_000 }).attach();
   const server = NodeHttpProvider.create()
     .http({ port: 0, host: '127.0.0.1', contextPath: 'playbook-hook' })

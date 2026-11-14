@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { DeveloperError, UnauthorizedError } from '@leyyo/core';
+import { UnauthorizedError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { hookChannels } from '../src/index.ts';
 import { hookAuthPolicy } from '../src/hooks/hook-auth.ts';
 import { HookChannelInvalidError } from '../src/hooks/errors/hook-channel-invalid.error.ts';
@@ -224,12 +225,10 @@ describe('[4.3] without credentials outside a developer machine', () => {
   });
 
   it('[4.3.2] the start fails with leyyo.playbook.hook.no-credentials', () => {
-    let code: string | undefined;
-    try {
-      hookAuthPolicy.check();
-    } catch (e) {
-      code = e instanceof DeveloperError ? e.code : undefined;
-    }
-    expect(code).toBe('leyyo.playbook.hook.no-credentials');
+    expect(
+      testTool.codeOf(() => {
+        hookAuthPolicy.check();
+      }),
+    ).toBe('leyyo.playbook.hook.no-credentials');
   });
 });

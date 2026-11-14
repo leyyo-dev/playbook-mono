@@ -32,7 +32,8 @@ Docker catalog.
   (`[1.1.2] ...`). They drive an application through the real clients of Leyyo (an `HttpClient`
   with its transports, a memory broker, an in-memory SQLite), never through mocks of its own code.
 - Helpers both applications' tests use (`freePort`) live in the root's `test/support.ts`; config
-  keys of a test go through `envSource({ env })` of `@leyyo/core`.
+  keys of a test go through `testTool.source(keys)` of `@leyyo/core/testing`, which also has
+  `codeOf` for the developer errors.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
 - A test process is one service: `systemInfo.serviceName`, the workspace's package name without
   its scope. Another service is played by events that name it (`service`, `pod`); a command for

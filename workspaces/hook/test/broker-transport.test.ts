@@ -6,17 +6,18 @@ import {
   NotFoundError,
   type HookTransport,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { brokers, brokerHookTransport, type BrokerBase } from '@leyyo/broker';
 import { BrokerMemory } from '@leyyo/broker/testing';
 import { HookBroker, hookChannels, sourceRegistry } from '../src/index.ts';
-import { keysOf, until } from './server.ts';
+import { until } from './server.ts';
 
 let broker: BrokerBase;
 let transport: HookTransport;
 const host = new HookBroker();
 
 beforeAll(async () => {
-  config.load({ sources: [keysOf({ HOOK_BROKER_GROUP: 'hook-test' })] });
+  config.load({ sources: [testTool.source({ HOOK_BROKER_GROUP: 'hook-test' })] });
   // Channels a test module adds, before the server subscribes.
   hookChannels.onRequest('demo.refuse', () => {
     throw new NotFoundError({ what: 'demo' });

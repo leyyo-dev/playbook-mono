@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { config, envSource, lifecycle, provider } from '@leyyo/core';
+import { config, lifecycle, provider } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { httpServer } from '@leyyo/server';
 import { orderStore } from '../src/index.ts';
 import { freePort } from '../../../test/support.ts';
@@ -22,12 +23,10 @@ beforeAll(async () => {
   const port = String(await freePort());
   config.load({
     sources: [
-      envSource({
-        env: {
-          PRJ_HOST: '127.0.0.1',
-          PRJ_PORT: port,
-          ORDERS_API_KEYS: `alice:${ALICE};bob:${BOB};broken`,
-        },
+      testTool.source({
+        PRJ_HOST: '127.0.0.1',
+        PRJ_PORT: port,
+        ORDERS_API_KEYS: `alice:${ALICE};bob:${BOB};broken`,
       }),
     ],
   });
