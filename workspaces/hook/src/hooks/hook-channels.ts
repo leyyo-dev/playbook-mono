@@ -221,7 +221,7 @@ class HookChannels {
       try {
         await writer(channel, signed);
       } catch (e) {
-        log.warn('a hook writer failed', { channel, cause: e });
+        log.warn('a hook writer failed', e, { channel });
       }
     }
   }

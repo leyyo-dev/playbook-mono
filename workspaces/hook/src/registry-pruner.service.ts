@@ -39,7 +39,7 @@ export class RegistryPruner {
       schedulerRegistry.prune();
       sourceRegistry.prune();
     } catch (e) {
-      log.warn('pruning failed', { cause: e });
+      log.warn('pruning failed', e);
     }
   }
 

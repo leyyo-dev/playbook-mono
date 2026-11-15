@@ -74,7 +74,7 @@ export class HookBroker {
     } catch (e) {
       const status = e instanceof BaseError ? e.params['$status'] : undefined;
       if (e instanceof BaseError && !(typeof status === 'number' && status < 500)) {
-        log.error('a hook request failed', { channel, cause: e });
+        log.error('a hook request failed', e, { channel });
       }
       throw e;
     }
