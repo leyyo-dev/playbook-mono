@@ -18,6 +18,7 @@ import {
 } from '@leyyo/scheduler';
 import { RegistryConfig } from '../config/registry.config.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
+import { SchedulerTargetUnknownError } from './errors/scheduler-target-unknown.error.ts';
 
 /** The scheduler's event channels: `scheduler.{event}` in kebab-case. */
 const SCHEDULER_EVENT_CHANNELS = {
@@ -198,6 +199,10 @@ class SchedulerRegistry {
     hookChannels.onRequest('scheduler.jobs', (data) =>
       this.jobs(isRecord(data) ? textOf(data['service']) : undefined),
     );
+    // Only the server writes the commands: a service's post to them is refused.
+    for (const channel of Object.values(SCHEDULER_COMMAND_CHANNELS)) {
+      hookChannels.reserve(channel);
+    }
   }
 
   /**
@@ -366,38 +371,63 @@ class SchedulerRegistry {
 
   /**
    * Queues `scheduler.trigger-job`. Without a `service`, the only known service that declares
-   * the job is the target (`_jobTarget`); every service that has the job otherwise.
+   * the job is the target (`_jobTarget`); without such a service it is refused, since a scheduler
+   * drops a trigger that names no service (it would run in every service that has the job).
+   * @throws {SchedulerTargetUnknownError}
    */
   trigger(command: TriggerJobCommand): Promise<QueuedCommand> {
-    return this._queue(SCHEDULER_COMMAND_CHANNELS.triggerJob, this._jobTarget(command));
+    const channel = SCHEDULER_COMMAND_CHANNELS.triggerJob;
+    const targeted = this._jobTarget(command);
+    if (targeted.service === undefined) {
+      return Promise.reject(new SchedulerTargetUnknownError(channel, command.job));
+    }
+    return this._queue(channel, targeted);
   }
 
-  /** Queues `scheduler.pause-job`; the target as in `trigger`. */
+  /**
+   * Queues `scheduler.pause-job`. Without a `service`, the only known service that declares the
+   * job is the target; every service that has the job otherwise.
+   */
   pause(command: PauseJobCommand): Promise<QueuedCommand> {
     return this._queue(SCHEDULER_COMMAND_CHANNELS.pauseJob, this._jobTarget(command));
   }
 
-  /** Queues `scheduler.resume-job`; the target as in `trigger`. */
+  /**
+   * Queues `scheduler.resume-job`. Without a `service`, the only known service that declares the
+   * job is the target; every service that has the job otherwise.
+   */
   resume(command: ResumeJobCommand): Promise<QueuedCommand> {
     return this._queue(SCHEDULER_COMMAND_CHANNELS.resumeJob, this._jobTarget(command));
   }
 
-  /** Queues `scheduler.enable-job`; the target as in `trigger`. */
+  /**
+   * Queues `scheduler.enable-job`. Without a `service`, the only known service that declares the
+   * job is the target; every service that has the job otherwise.
+   */
   enable(command: SwitchJobCommand): Promise<QueuedCommand> {
     return this._queue(SCHEDULER_COMMAND_CHANNELS.enableJob, this._jobTarget(command));
   }
 
-  /** Queues `scheduler.disable-job`; the target as in `trigger`. */
+  /**
+   * Queues `scheduler.disable-job`. Without a `service`, the only known service that declares the
+   * job is the target; every service that has the job otherwise.
+   */
   disable(command: SwitchJobCommand): Promise<QueuedCommand> {
     return this._queue(SCHEDULER_COMMAND_CHANNELS.disableJob, this._jobTarget(command));
   }
 
-  /** Queues `scheduler.schedule-change`; the target as in `trigger`. */
+  /**
+   * Queues `scheduler.schedule-change`. Without a `service`, the only known service that declares the
+   * job is the target; every service that has the job otherwise.
+   */
   schedule(command: ScheduleChangeCommand): Promise<QueuedCommand> {
     return this._queue(SCHEDULER_COMMAND_CHANNELS.scheduleChange, this._jobTarget(command));
   }
 
-  /** Queues `scheduler.unschedule-change`; the target as in `trigger`. */
+  /**
+   * Queues `scheduler.unschedule-change`. Without a `service`, the only known service that declares the
+   * job is the target; every service that has the job otherwise.
+   */
   unschedule(command: UnscheduleChangeCommand): Promise<QueuedCommand> {
     return this._queue(SCHEDULER_COMMAND_CHANNELS.unscheduleChange, this._jobTarget(command));
   }

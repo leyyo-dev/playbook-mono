@@ -7,7 +7,7 @@ import {
   type PageQuery,
 } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
-import { HookAuth } from '../hooks/hook-auth.ts';
+import { HookAuth, HookOperatorAuth } from '../hooks/hook-auth.ts';
 import {
   schedulerRegistry,
   type QueuedCommand,
@@ -93,8 +93,9 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   }
 
   /**
-   *
+   * Queues a command: operators only (`HookOperatorAuth`).
    */
+  @HookOperatorAuth()
   override cancel(input: CancelRunInput): Promise<QueuedCommand> {
     return schedulerRegistry.cancel({
       runId: input.runId,
@@ -105,15 +106,17 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   }
 
   /**
-   *
+   * Queues a command: operators only (`HookOperatorAuth`).
    */
+  @HookOperatorAuth()
   override clear(input: ClearRunInput): Promise<QueuedCommand> {
     return schedulerRegistry.clear({ runId: input.runId, ...given('service', input.service) });
   }
 
   /**
-   *
+   * Queues a command: operators only (`HookOperatorAuth`).
    */
+  @HookOperatorAuth()
   override stopAll(input: AllJobsInput): Promise<QueuedCommand> {
     return schedulerRegistry.stopAll({
       service: input.service,
@@ -123,8 +126,9 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   }
 
   /**
-   *
+   * Queues a command: operators only (`HookOperatorAuth`).
    */
+  @HookOperatorAuth()
   override startAll(input: AllJobsInput): Promise<QueuedCommand> {
     return schedulerRegistry.startAll({ service: input.service, ...given('by', input.by) });
   }

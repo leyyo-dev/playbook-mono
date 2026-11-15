@@ -14,6 +14,7 @@ import {
   type ChannelRead,
 } from './channel-log.ts';
 import { HookChannelInvalidError } from './errors/hook-channel-invalid.error.ts';
+import { HookChannelReservedError } from './errors/hook-channel-reserved.error.ts';
 import { HookChannelUnknownError } from './errors/hook-channel-unknown.error.ts';
 import { HookReportRefusedError } from './errors/hook-report-refused.error.ts';
 import type { HookPollResponse } from '@leyyo/http';
@@ -53,9 +54,12 @@ const MODES: readonly string[] = ['shared', 'broadcast'] satisfies readonly Hook
  * the polls. It knows no area; a module plugs in with `onEvent`, `onRequest` and `write`.
  * As the central application it signs what it sends down (`hubSigning.sign` with
  * `HUB_SIGNING_KEY`, an Ed25519 private key, section 6.12) and checks what services send up
- * (`hubSigning.openReport` with `HUB_REPORT_KEY`); without the keys both go as they come.
+ * (`hubSigning.openReport` with `HUB_REPORT_KEY`); without the keys both go as they come. The
+ * channels it writes itself (the commands, `reserve`) never take a service's post, so a service
+ * cannot slip a command into them for the others to poll.
  */
 class HookChannels {
+  private readonly _reserved = new Set<string>();
   private readonly _events = new Map<string, HookEventHandler[]>();
   private readonly _requests = new Map<string, HookRequestHandler>();
   private readonly _writers = new Set<HookChannelWriter>();
@@ -64,6 +68,17 @@ class HookChannels {
   /** Adds a handler of a channel's events. */
   onEvent(channel: string, handler: HookEventHandler): void {
     this._checkSetup(channel);
+    if (this._reserved.has(channel)) {
+      throw new DeveloperError(
+        'leyyo.playbook.hook.reserved-handler',
+        `${channel} is reserved for the server's own writes, so it takes no events`,
+        {
+          channel,
+          hint: 'A reserved channel is written only by the server; the services post their events to channels of their own.',
+          fix: `Take the events on another channel than ${channel}.`,
+        },
+      );
+    }
     const handlers = this._events.get(channel) ?? [];
     handlers.push(handler);
     this._events.set(channel, handlers);
@@ -87,6 +102,34 @@ class HookChannels {
       );
     }
     this._requests.set(channel, handler);
+  }
+
+  /**
+   * Reserves a channel the server writes itself (a command channel such as `scheduler.stop-all`):
+   * `take` refuses a post to it (`HookChannelReservedError`), so only `write` fills it. A module
+   * reserves every channel it writes when it registers.
+   * @throws {DeveloperError} `leyyo.playbook.hook.invalid-channel`;
+   * `leyyo.playbook.hook.reserved-handler` for a channel that has event handlers.
+   */
+  reserve(channel: string): void {
+    this._checkSetup(channel);
+    if (this._events.has(channel)) {
+      throw new DeveloperError(
+        'leyyo.playbook.hook.reserved-handler',
+        `${channel} takes events, so it cannot be reserved`,
+        {
+          channel,
+          hint: 'A reserved channel is written only by the server; the services post their events to channels of their own.',
+          fix: `Take the events on another channel, or do not reserve ${channel}.`,
+        },
+      );
+    }
+    this._reserved.add(channel);
+  }
+
+  /** The channels only the server writes. */
+  get reservedChannels(): readonly string[] {
+    return [...this._reserved];
   }
 
   /** Adds a writer that also carries what is written to the channels; gives what removes it. */
@@ -126,12 +169,20 @@ class HookChannels {
    * Takes an event: keeps it on its channel (so it can be polled) and hands it to the channel's
    * handlers, in order, without its signature. A channel without handlers is kept all the same,
    * as a relay channel between services: at most `HOOK_MAX_RELAY_CHANNELS` of them, the least
-   * recently written one dropped first.
-   * @throws {HookChannelInvalidError} for a malformed channel; {HookReportRefusedError} for an
-   * event not signed with `HUB_REPORT_KEY` while it is set; what a handler throws.
+   * recently written one dropped first. A reserved channel (`reserve`) takes no post.
+   * @throws {HookChannelInvalidError} for a malformed channel; {HookChannelReservedError} for a
+   * reserved one; {HookReportRefusedError} for an event not signed with `HUB_REPORT_KEY` while it
+   * is set; what a handler throws.
    */
   async take(channel: string, data: unknown, sender: HookSender): Promise<void> {
     this.check(channel);
+    if (this._reserved.has(channel)) {
+      log.warn('a post to a channel only the server writes is refused', {
+        channel,
+        transport: sender.transport,
+      });
+      throw new HookChannelReservedError(channel);
+    }
     const opened = this._opened(channel, data);
     this._log.append(channel, data, this._limits(), !this._events.has(channel));
     for (const handler of this._events.get(channel) ?? []) {

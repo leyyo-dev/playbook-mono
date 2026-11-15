@@ -4,6 +4,7 @@ import {
   config,
   defineCheck,
   DeveloperError,
+  logger,
   UnauthorizedError,
   type HandlerContext,
 } from '@leyyo/core';
@@ -21,11 +22,17 @@ const isAccepted = (given: string | undefined, accepted: readonly string[]): boo
   return accepted.some((a) => timingSafeEqual(digest, createHash('sha256').update(a).digest()));
 };
 
-/** When the hook routes may run without credentials, and the check of the start. */
+const log = logger.named('leyyo.playbook.hook.auth');
+
+/** Who a call proves to be: a service, an operator, or nobody. */
+type HookCaller = 'service' | 'operator' | undefined;
+
+/** When the hook routes may run without credentials, the check of the start, and who calls. */
 class HookAuthPolicy {
   /**
-   * Whether the routes are open: neither `HOOK_TOKENS` nor `HOOK_API_KEYS` is set and the
-   * process runs on a developer machine (`IS_LOCAL=true`). Anywhere else nothing is open.
+   * Whether the routes are open: no credentials at all are set (`HOOK_TOKENS`, `HOOK_API_KEYS`,
+   * `HOOK_OPERATOR_TOKENS`, `HOOK_OPERATOR_API_KEYS`) and the process runs on a developer machine
+   * (`IS_LOCAL=true`). Anywhere else nothing is open.
    */
   isOpen(): boolean {
     return !this._hasCredentials() && config.get(CommonConfig).isLocal;
@@ -33,27 +40,71 @@ class HookAuthPolicy {
 
   /**
    * Fails the start outside a developer machine when no credentials are set, so a deployed
-   * server never runs open (every call would answer 401 otherwise).
+   * server never runs open (every call would answer 401 otherwise); warns when no operator
+   * credentials are set there, since every command route then answers 401.
    * @throws {DeveloperError} `leyyo.playbook.hook.no-credentials`.
    */
   check(): void {
-    if (this._hasCredentials() || config.get(CommonConfig).isLocal) {
-      return;
+    const isLocal = config.get(CommonConfig).isLocal;
+    if (!this._hasCredentials() && !isLocal) {
+      throw new DeveloperError(
+        'leyyo.playbook.hook.no-credentials',
+        'Neither HOOK_TOKENS nor HOOK_API_KEYS is set outside a developer machine',
+        {
+          hint: 'The hook routes queue commands for every service (stop-all included) and show the secret digests; only a developer machine (IS_LOCAL=true) runs them open.',
+          fix: 'Set HOOK_TOKENS (bearer tokens) or HOOK_API_KEYS (Api-Key values), separated by ;, or IS_LOCAL=true on a developer machine.',
+        },
+      );
     }
-    throw new DeveloperError(
-      'leyyo.playbook.hook.no-credentials',
-      'Neither HOOK_TOKENS nor HOOK_API_KEYS is set outside a developer machine',
-      {
-        hint: 'The hook routes queue commands for every service (stop-all included) and show the secret digests; only a developer machine (IS_LOCAL=true) runs them open.',
-        fix: 'Set HOOK_TOKENS (bearer tokens) or HOOK_API_KEYS (Api-Key values), separated by ;, or IS_LOCAL=true on a developer machine.',
-      },
-    );
+    const { operatorTokens = [], operatorApiKeys = [] } = config.get(HookConfig);
+    if (!isLocal && operatorTokens.length === 0 && operatorApiKeys.length === 0) {
+      log.warn('no operator credentials: the command routes answer 401', {
+        hint: 'Only an operator may queue commands (trigger, pause, stop-all, ...); a service token of HOOK_TOKENS never can.',
+        fix: 'Set HOOK_OPERATOR_TOKENS or HOOK_OPERATOR_API_KEYS for the panel, separated by ;.',
+      });
+    }
   }
 
-  /** Whether a token or an API key is configured. */
+  /**
+   * Who the call of `ctx` proves to be: an operator (`HOOK_OPERATOR_TOKENS`,
+   * `HOOK_OPERATOR_API_KEYS`), a service (`HOOK_TOKENS`, `HOOK_API_KEYS`) or nobody; checked in
+   * constant time per value.
+   */
+  callerOf(ctx: HandlerContext): HookCaller {
+    const {
+      tokens = [],
+      apiKeys = [],
+      operatorTokens = [],
+      operatorApiKeys = [],
+    } = config.get(HookConfig);
+    const headers = ctx.get(HTTP_REQUEST).headers;
+    const authorization = headers['authorization'];
+    const token =
+      authorization?.startsWith('Bearer ') === true ? authorization.slice(7) : undefined;
+    const apiKey = headers['api-key'];
+    if (isAccepted(token, operatorTokens) || isAccepted(apiKey, operatorApiKeys)) {
+      return 'operator';
+    }
+    if (isAccepted(token, tokens) || isAccepted(apiKey, apiKeys)) {
+      return 'service';
+    }
+    return undefined;
+  }
+
+  /** Whether any token or API key is configured, of a service or of an operator. */
   private _hasCredentials(): boolean {
-    const { tokens = [], apiKeys = [] } = config.get(HookConfig);
-    return tokens.length > 0 || apiKeys.length > 0;
+    const {
+      tokens = [],
+      apiKeys = [],
+      operatorTokens = [],
+      operatorApiKeys = [],
+    } = config.get(HookConfig);
+    return (
+      tokens.length > 0 ||
+      apiKeys.length > 0 ||
+      operatorTokens.length > 0 ||
+      operatorApiKeys.length > 0
+    );
   }
 }
 
@@ -70,18 +121,30 @@ const hookAuthDef = defineCheck({
       return true;
     }
     // Without credentials elsewhere nothing matches: 401.
-    const { tokens = [], apiKeys = [] } = config.get(HookConfig);
-    const headers = ctx.get(HTTP_REQUEST).headers;
-    const authorization = headers['authorization'];
-    const token =
-      authorization?.startsWith('Bearer ') === true ? authorization.slice(7) : undefined;
-    return isAccepted(token, tokens) || isAccepted(headers['api-key'], apiKeys);
+    return hookAuthPolicy.callerOf(ctx) !== undefined;
   },
 });
 
 /**
- * Lets a call through with a bearer token of `HOOK_TOKENS` or an `Api-Key` of `HOOK_API_KEYS`;
- * 401 otherwise. Without either configured every call goes through only on a developer machine
+ * Lets a call through with a bearer token of `HOOK_TOKENS` or an `Api-Key` of `HOOK_API_KEYS` (a
+ * service), or with an operator's (`HOOK_OPERATOR_TOKENS`, `HOOK_OPERATOR_API_KEYS`); 401
+ * otherwise. Without any configured every call goes through only on a developer machine
  * (`IS_LOCAL=true`); anywhere else it is 401 (and the start fails, `hookAuthPolicy.check`).
  */
 export const HookAuth = hookAuthDef.factory(() => hookAuthDef.decorate());
+
+const hookOperatorAuthDef = defineCheck({
+  fqn: FQN.of('HookOperatorAuth'),
+  contexts: ['http'],
+  failure: UnauthorizedError,
+  callback: (ctx: HandlerContext) =>
+    hookAuthPolicy.isOpen() || hookAuthPolicy.callerOf(ctx) === 'operator',
+});
+
+/**
+ * Lets a call through only with an operator's bearer token (`HOOK_OPERATOR_TOKENS`) or `Api-Key`
+ * (`HOOK_OPERATOR_API_KEYS`); 401 otherwise, also with a service's token of `HOOK_TOKENS`. On the
+ * routes that queue commands (trigger, pause, stop-all, ...), so a service that sends its events
+ * can never command the jobs of the others. Open only where `HookAuth` is (`hookAuthPolicy.isOpen`).
+ */
+export const HookOperatorAuth = hookOperatorAuthDef.factory(() => hookOperatorAuthDef.decorate());

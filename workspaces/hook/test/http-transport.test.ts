@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { UnauthorizedError } from '@leyyo/core';
+import { DeveloperError, ForbiddenError, logger, UnauthorizedError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { hookChannels } from '../src/index.ts';
 import { hookAuthPolicy } from '../src/hooks/hook-auth.ts';
@@ -226,5 +226,88 @@ describe('[4.3] without credentials outside a developer machine', () => {
       }),
       'leyyo.playbook.hook.no-credentials',
     );
+  });
+});
+
+describe('[4.4] operators and the command channels', () => {
+  let secured: TestServer;
+
+  beforeAll(async () => {
+    await server.close();
+    secured = await startServer({
+      HOOK_TOKENS: 'service-1',
+      HOOK_OPERATOR_TOKENS: 'operator-1',
+      HOOK_OPERATOR_API_KEYS: 'operator-key',
+    });
+  });
+
+  afterAll(async () => {
+    await secured.close();
+    server = await startServer();
+  });
+
+  test('[4.4.1] a service token reads and sends events but queues no command; an operator does all', async () => {
+    const service = secured.client({ token: 'service-1' });
+    await service.get('/registry/scheduler/services');
+    await service.post('/leyyo/hooks/demo.x', { a: 1 });
+    await assert.rejects(
+      service.post('/registry/scheduler/stop-all', { service: 'billing' }),
+      UnauthorizedError,
+    );
+    await assert.rejects(
+      service.post('/registry/scheduler/jobs/billing.Nightly/trigger', { service: 'billing' }),
+      UnauthorizedError,
+    );
+    await assert.rejects(
+      service.post('/registry/scheduler/runs/r-1/cancel', { service: 'billing' }),
+      UnauthorizedError,
+    );
+    const operator = secured.client({ token: 'operator-1' });
+    await operator.get('/registry/scheduler/services');
+    await operator.post('/leyyo/hooks/demo.x', { a: 2 });
+    await operator.post('/registry/scheduler/stop-all', { service: 'billing' });
+    await secured
+      .client({ apiKey: 'operator-key' })
+      .post('/registry/scheduler/jobs/billing.Nightly/trigger', { service: 'billing' });
+    testMatch.same(Object.keys(hookChannels.channels).sort(), [
+      'demo.x',
+      'scheduler.stop-all',
+      'scheduler.trigger-job',
+    ]);
+  });
+
+  test('[4.4.2] a post to a command channel is refused, whoever sends it; the server writes it alone', async () => {
+    const lines = logger.$testCapture();
+    try {
+      for (const auth of [{ token: 'service-1' }, { token: 'operator-1' }]) {
+        await assert.rejects(
+          secured.client(auth).post('/leyyo/hooks/scheduler.stop-all', {}),
+          ForbiddenError,
+        );
+      }
+      assert.equal(hookChannels.channels['scheduler.stop-all'], undefined);
+      assert.ok(hookChannels.reservedChannels.includes('scheduler.trigger-job'));
+      assert.equal(
+        lines.filter((l) => l.message === 'a post to a channel only the server writes is refused')
+          .length,
+        2,
+      );
+      assert.throws(
+        () => {
+          hookChannels.onEvent('scheduler.stop-all', () => undefined);
+        },
+        (e: unknown) =>
+          e instanceof DeveloperError && e.code === 'leyyo.playbook.hook.reserved-handler',
+      );
+      assert.throws(
+        () => {
+          hookChannels.reserve('scheduler.announced');
+        },
+        (e: unknown) =>
+          e instanceof DeveloperError && e.code === 'leyyo.playbook.hook.reserved-handler',
+      );
+    } finally {
+      logger.$testReset();
+    }
   });
 });

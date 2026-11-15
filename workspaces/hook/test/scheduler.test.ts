@@ -228,15 +228,16 @@ describe('[7.2] commands name their target service', () => {
     testMatch.same(actions(), ['stopped:b', 'started:']);
   });
 
-  test('[7.2.3] without a service, the server targets the service it knows has the job or the run', async () => {
+  test('[7.2.3] without a service, the server targets the service it knows has the job or the run; a trigger without one is refused', async () => {
     const trigger = await server
       .client()
       .post<QueuedCommand>('/registry/scheduler/jobs/InvoiceScheduler/trigger', {});
     assert.equal(trigger.body.service, own);
-    const unknownJob = await server
-      .client()
-      .post<QueuedCommand>('/registry/scheduler/jobs/NobodyHasIt/trigger', {});
-    assert.equal(unknownJob.body.service, undefined);
+    // A trigger without a service would run in every service that has the job: refused.
+    await assert.rejects(
+      server.client().post<QueuedCommand>('/registry/scheduler/jobs/NobodyHasIt/trigger', {}),
+      UnprocessableContentError,
+    );
     const runId = schedulerRegistry.runs({ job: 'InvoiceScheduler' })[0]?.runId ?? '';
     const cancel = await server
       .client()

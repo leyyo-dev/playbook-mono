@@ -172,10 +172,25 @@ field of the command it fills.
 
 - `stop-all` and `start-all` **require** it (422 without it): one call never stops every service.
   To stop them all, call it once per service of `GET /registry/scheduler/services`.
-- A job command without it goes to the only known service that declares the job; a run command to
-  the service of the known run. When the server knows no such service (it was restarted, or
-  several services declare the job), the command goes out without a target and reaches every
-  service, which skip the jobs and runs they do not have. The answer's `service` tells which.
+- A trigger without it goes to the only known service that declares the job; when the server
+  knows no such service (it was restarted, or several services declare the job) it is refused
+  with `SchedulerTargetUnknownError` (422): a scheduler drops a `trigger-job` without a service,
+  which would run the job in every service that has it.
+- Another job command without it goes to the only known service that declares the job; a run
+  command to the service of the known run. When the server knows no such service, the command
+  goes out without a target and reaches every service, which skip the jobs and runs they do not
+  have. The answer's `service` tells which.
+
+### Only the server writes the command channels
+
+The scheduler module reserves its command channels (`scheduler.trigger-job`, ...,
+`scheduler.stop-all`; `hookChannels.reserve`) when it registers: a post to one of them
+(`POST /leyyo/hooks/scheduler.stop-all`) is refused with `HookChannelReservedError` (403) and a
+warning, whoever sends it, so a service cannot slip a command into the channel the others poll.
+Before (audit 3, 5.1, 2026-11-15), the server kept such a post as a relay channel and every
+service polling it ran it. Only the routes below queue commands, signed with `HUB_SIGNING_KEY`;
+the schedulers drop an unsigned one when they hold `HUB_VERIFY_KEY`. A module that writes
+commands of its own reserves their channels the same way.
 
 ### Why its FQNs start with `leyyo.`
 
@@ -190,15 +205,24 @@ the controller of `/leyyo/hooks`, as an implementation of Leyyo's contract.
 
 ## Authentication
 
-| Key             | Accepts                                        |
-| --------------- | ---------------------------------------------- |
-| `HOOK_TOKENS`   | `Authorization: Bearer <token>`, `;`-separated |
-| `HOOK_API_KEYS` | `Api-Key: <key>`, `;`-separated                |
+| Key                      | Who       | Accepts                                        |
+| ------------------------ | --------- | ---------------------------------------------- |
+| `HOOK_TOKENS`            | services  | `Authorization: Bearer <token>`, `;`-separated |
+| `HOOK_API_KEYS`          | services  | `Api-Key: <key>`, `;`-separated                |
+| `HOOK_OPERATOR_TOKENS`   | operators | `Authorization: Bearer <token>`, `;`-separated |
+| `HOOK_OPERATOR_API_KEYS` | operators | `Api-Key: <key>`, `;`-separated                |
 
-Both are secrets. With neither set, **every route is open only on a developer machine
+All are secrets. With none set, **every route is open only on a developer machine
 (`IS_LOCAL=true`)**; anywhere else the start fails with `leyyo.playbook.hook.no-credentials`, and
 a route reached without a start answers 401. Every route of the application is checked, the
 registry API too (it shows digests and queues commands).
+
+The services send their events with `HOOK_TOKENS`; every service holds one, so they never queue
+commands. Only an operator credential (the panel) passes the routes that queue a command
+(`HookOperatorAuth`: every route of `SchedulerJobsController`, and `cancel`, `clear`, `stop-all`,
+`start-all` of `SchedulerRegistryController`); a service token gets 401 there (audit 3, 5.1,
+2026-11-15). An operator credential passes the other routes too. Outside a developer machine the
+start warns when no operator credential is set, since every command route then answers 401.
 
 ## Signed messages
 
@@ -242,6 +266,8 @@ catalog).
 | `IS_LOCAL`                          | `false`         | a developer machine: the routes may run open                |
 | `HOOK_TOKENS`                       |                 | bearer tokens (secret)                                      |
 | `HOOK_API_KEYS`                     |                 | API keys (secret)                                           |
+| `HOOK_OPERATOR_TOKENS`              |                 | bearer tokens of the operators, who queue commands (secret) |
+| `HOOK_OPERATOR_API_KEYS`            |                 | API keys of the operators (secret)                          |
 | `HUB_SIGNING_KEY`                   |                 | Ed25519 private key (PEM) commands are signed with (secret) |
 | `HUB_REPORT_KEY`                    |                 | HMAC key what services send up is checked with (secret)     |
 | `HOOK_RETENTION`                    | `1000`          | items kept per channel                                      |

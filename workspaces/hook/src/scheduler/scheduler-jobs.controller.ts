@@ -1,6 +1,6 @@
 import { Fqn } from '@leyyo/core';
 import { Controller } from '@leyyo/server';
-import { HookAuth } from '../hooks/hook-auth.ts';
+import { HookAuth, HookOperatorAuth } from '../hooks/hook-auth.ts';
 import { schedulerRegistry, type QueuedCommand } from './scheduler-registry.ts';
 import {
   SchedulerJobsApi,
@@ -13,10 +13,11 @@ import {
 } from './scheduler-registry.api.ts';
 import { given } from './scheduler-registry.controller.ts';
 
-/** Serves `SchedulerJobsApi` from the scheduler module. */
+/** Serves `SchedulerJobsApi` from the scheduler module; every route queues a command: operators only. */
 @Fqn('leyyo.playbook.hook.scheduler.SchedulerJobsController')
 @Controller()
 @HookAuth()
+@HookOperatorAuth()
 export class SchedulerJobsController extends SchedulerJobsApi {
   /**
    *
