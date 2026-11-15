@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   config,
   DeveloperError,
@@ -6,7 +7,7 @@ import {
   NotFoundError,
   type HookTransport,
 } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { brokers, brokerHookTransport, type BrokerBase } from '@leyyo/broker';
 import { BrokerMemory } from '@leyyo/broker/testing';
 import { HookBroker, hookChannels, sourceRegistry } from '../src/index.ts';
@@ -45,7 +46,7 @@ afterAll(async () => {
 });
 
 describe('[5.1] the broker transport', () => {
-  it('[5.1.1] an event on leyyo.{channel} reaches its module, with its own service and pod', async () => {
+  test('[5.1.1] an event on leyyo.{channel} reaches its module, with its own service and pod', async () => {
     await transport.send('cache.opened', {
       service: 'billing',
       pod: 'billing-7d9f-x2k',
@@ -60,7 +61,7 @@ describe('[5.1] the broker transport', () => {
       openedAt: '2026-11-08T10:00:00.000Z',
     });
     await until(() => sourceRegistry.connections({ area: 'cache' }).length === 1);
-    expect(sourceRegistry.connections({ area: 'cache' })[0]).toMatchObject({
+    testMatch.like(sourceRegistry.connections({ area: 'cache' })[0], {
       service: 'billing',
       pod: 'billing-7d9f-x2k',
       tech: 'memory',
@@ -68,24 +69,28 @@ describe('[5.1] the broker transport', () => {
     });
   });
 
-  it('[5.1.2] a request is answered on leyyo.{channel}.reply with a HookReply', async () => {
+  test('[5.1.2] a request is answered on leyyo.{channel}.reply with a HookReply', async () => {
     const answer = await transport.request<unknown[]>('sources.connections', { area: 'cache' });
-    expect(answer).toMatchObject([{ area: 'cache', name: 'main' }]);
+    testMatch.like(answer, [{ area: 'cache', name: 'main' }]);
   });
 
-  it('[5.1.3] a refusal is revived as its class on the client', async () => {
+  test('[5.1.3] a refusal is revived as its class on the client', async () => {
     const refused = transport.request('demo.refuse', {});
-    await expect(refused).rejects.toBeInstanceOf(NotFoundError);
-    await expect(refused).rejects.toMatchObject({ params: { what: 'demo' } });
+    await assert.rejects(refused, NotFoundError);
+    await assert.rejects(refused, testMatch.error({ params: { what: 'demo' } }));
   });
 
-  it('[5.1.4] a failure of the server is a bare InternalServerError (hookReplyTool.fail)', async () => {
+  test('[5.1.4] a failure of the server is a bare InternalServerError (hookReplyTool.fail)', async () => {
     const refused = transport.request('demo.break', {});
-    await expect(refused).rejects.toBeInstanceOf(InternalServerError);
-    await expect(refused).rejects.not.toMatchObject({ params: { secret: 'kept inside' } });
+    await assert.rejects(refused, InternalServerError);
+    await assert.rejects(
+      refused,
+      (e: unknown) =>
+        (e as { params?: Record<string, unknown> }).params?.['secret'] !== 'kept inside',
+    );
   });
 
-  it('[5.1.5] what a module writes is published to leyyo.{channel}', async () => {
+  test('[5.1.5] what a module writes is published to leyyo.{channel}', async () => {
     const seen: unknown[] = [];
     const stop = await transport.consume('scheduler.trigger-job', (data) => {
       seen.push(data);
@@ -94,6 +99,6 @@ describe('[5.1] the broker transport', () => {
     await hookChannels.write('scheduler.trigger-job', { job: 'InvoiceScheduler' });
     await until(() => seen.length === 1);
     await stop();
-    expect(seen).toEqual([{ job: 'InvoiceScheduler' }]);
+    testMatch.same(seen, [{ job: 'InvoiceScheduler' }]);
   });
 });

@@ -31,6 +31,10 @@ Docker catalog.
 - Vitest; tests live in each workspace's `test/` folder as `*.test.ts`, with hierarchical ids
   (`[1.1.2] ...`). They drive an application through the real clients of Leyyo (an `HttpClient`
   with its transports, a memory broker, an in-memory SQLite), never through mocks of its own code.
+- `describe`/`test` are imported from `vitest` (never `it`); assertions use `node:assert`
+  (`import { strict as assert } from 'node:assert'`), and `testMatch` of `@leyyo/core/testing`
+  where it has no form (`same`, `like`, `error`, `anyOf`, `text`, `someOf`). Never Vitest's
+  `expect`; ESLint asks for `test` and for an assertion in every test.
 - Helpers both applications' tests use live in the root's `test/support.ts`: `startOnFreePort`
   (an application's lifecycle cannot listen on port 0, so it takes a free port and tries another
   when a process took it in between) and `runEach` (cleanup steps that each run, also after one

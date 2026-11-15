@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { BadRequestError } from '@leyyo/core';
 import { sourceHookTool, systemInfo, type DigestKey, type SourceOpened } from '@leyyo/core';
 import { sqls } from '@leyyo/sql';
@@ -39,7 +41,7 @@ const postgresOpened = (service: string, name: string, password: string): Source
 });
 
 describe('[6.1] the data-source module', () => {
-  it('[6.1.1] sqls.hook over the HTTP transport: SQLite opens and closes in the registry', async () => {
+  test('[6.1.1] sqls.hook over the HTTP transport: SQLite opens and closes in the registry', async () => {
     sqls.hook(server.transport('billing'), { digestKey });
     const sqlite = SqlSqlite.create('reports').configure({ file: ':memory:' }).attach();
     await sqlite.connect();
@@ -48,7 +50,7 @@ describe('[6.1] the data-source module', () => {
     const of = (): SourceConnection | undefined =>
       sourceRegistry.connections({ service, area: 'sql' })[0];
     await until(() => of() !== undefined);
-    expect(of()).toMatchObject({
+    testMatch.like(of(), {
       service,
       pod: systemInfo.hostname,
       area: 'sql',
@@ -60,10 +62,10 @@ describe('[6.1] the data-source module', () => {
     });
     await sqlite.close();
     await until(() => of()?.isOpen === false);
-    expect(of()?.openMs).toBeGreaterThanOrEqual(0);
+    assert.ok((of()?.openMs ?? NaN) >= 0);
   });
 
-  it('[6.1.2] equal digests show which services share a secret, without the secret', async () => {
+  test('[6.1.2] equal digests show which services share a secret, without the secret', async () => {
     const transport = server.transport('billing');
     await transport.send('sql.opened', postgresOpened('billing', 'main', 'pw-shared'));
     await transport.send('sql.opened', postgresOpened('orders', 'main', 'pw-shared'));
@@ -71,17 +73,17 @@ describe('[6.1] the data-source module', () => {
     const secrets = (
       await server.client().get<{ items: SharedDigest[] }>('/registry/sources/secrets')
     ).body.items;
-    expect(secrets).toHaveLength(2);
-    expect(secrets[0]).toMatchObject({
+    assert.equal(secrets.length, 2);
+    testMatch.like(secrets[0], {
       keyId: 'k1',
       services: ['billing', 'orders'],
       isShared: true,
     });
-    expect(secrets[1]).toMatchObject({ services: ['audit'], isShared: false });
-    expect(JSON.stringify(secrets)).not.toContain('pw-shared');
+    testMatch.like(secrets[1], { services: ['audit'], isShared: false });
+    assert.ok(!JSON.stringify(secrets).includes('pw-shared'));
   });
 
-  it('[6.1.3] the connections are listed by service, a page at a time', async () => {
+  test('[6.1.3] the connections are listed by service, a page at a time', async () => {
     await server
       .transport('billing')
       .send('sql.opened', postgresOpened('billing', 'reports', 'pw-reports'));
@@ -91,8 +93,11 @@ describe('[6.1] the data-source module', () => {
         pagination: { limit: number; offset: number; total: number };
       }>('/registry/sources/connections/filter', { where: [{ name: 'service', op: 'eq', values: ['billing'] }] }, { query: { limit: 1 } })
     ).body;
-    expect(page.pagination).toEqual({ limit: 1, offset: 0, total: 2 });
-    expect(page.items.map((c) => `${c.area}.${c.name}`)).toEqual(['sql.main']);
+    testMatch.same(page.pagination, { limit: 1, offset: 0, total: 2 });
+    testMatch.same(
+      page.items.map((c) => `${c.area}.${c.name}`),
+      ['sql.main'],
+    );
   });
 });
 
@@ -102,14 +107,14 @@ describe('[6.2] the lists follow pag', () => {
     pagination: { total: number };
   }
 
-  it('[6.2.1] GET takes only the paging; a search, filters and a sort go to POST .../filter', async () => {
+  test('[6.2.1] GET takes only the paging; a search, filters and a sort go to POST .../filter', async () => {
     const all = (
       await server
         .client()
         .get<Page>('/registry/sources/connections', { query: { service: 'audit', limit: 100 } })
     ).body;
     // A filter in the query is no filter: every connection is listed.
-    expect(all.items.map((c) => c.service)).toContain('billing');
+    assert.ok(all.items.map((c) => c.service).includes('billing'));
     const found = (
       await server.client().post<Page>('/registry/sources/connections/filter', {
         query: 'AUD',
@@ -120,33 +125,44 @@ describe('[6.2] the lists follow pag', () => {
         orderBy: [{ name: 'name', direction: 'desc' }],
       })
     ).body;
-    expect(found.items.map((c) => `${c.service}.${c.name}`)).toEqual(['audit.main']);
+    testMatch.same(
+      found.items.map((c) => `${c.service}.${c.name}`),
+      ['audit.main'],
+    );
     const sorted = (
       await server.client().post<Page>('/registry/sources/connections/filter', {
         where: [{ name: 'service', op: 'eq', values: ['billing'] }],
         orderBy: [{ name: 'name', direction: 'desc' }],
       })
     ).body;
-    expect(sorted.items.map((c) => c.name)).toEqual(['reports', 'main']);
+    testMatch.same(
+      sorted.items.map((c) => c.name),
+      ['reports', 'main'],
+    );
   });
 
-  it('[6.2.2] a field, an operator or values the list does not take are a 400', async () => {
+  test('[6.2.2] a field, an operator or values the list does not take are a 400', async () => {
     const filter = (body: object): Promise<unknown> =>
       server.client().post('/registry/sources/connections/filter', body);
-    await expect(
+    await assert.rejects(
       filter({ where: [{ name: 'fields.password', op: 'eq', values: ['x'] }] }),
-    ).rejects.toBeInstanceOf(BadRequestError);
-    await expect(
+      BadRequestError,
+    );
+    await assert.rejects(
       filter({ where: [{ name: 'service', op: 'matches', values: ['(a+)+$'] }] }),
-    ).rejects.toBeInstanceOf(BadRequestError);
-    await expect(
+      BadRequestError,
+    );
+    await assert.rejects(
       filter({ where: [{ name: 'isOpen', op: 'eq', values: ['yes'] }] }),
-    ).rejects.toBeInstanceOf(BadRequestError);
-    await expect(
+      BadRequestError,
+    );
+    await assert.rejects(
       filter({ where: [{ name: 'service', op: 'between', values: ['a'] }] }),
-    ).rejects.toBeInstanceOf(BadRequestError);
-    await expect(
+      BadRequestError,
+    );
+    await assert.rejects(
       filter({ orderBy: [{ name: 'service', direction: 'up' }] }),
-    ).rejects.toBeInstanceOf(BadRequestError);
+      BadRequestError,
+    );
   });
 });

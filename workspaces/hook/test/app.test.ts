@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, lifecycle, provider } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { scheduler } from '@leyyo/scheduler';
 import { httpServer } from '@leyyo/server';
 import { hookChannels, RegistryPruner } from '../src/index.ts';
@@ -55,21 +56,24 @@ afterAll(async () => {
 });
 
 describe('[10.1] the application', () => {
-  it('[10.1.1] runs its lifecycle without starting a scheduler', () => {
-    expect(lifecycle.state).toBe('running');
-    expect(scheduler.isConfigured).toBe(false);
-    expect(lifecycle.reports.map((r) => `${r.target}.${r.member}`)).toContain(
-      'SchedulerHost.start',
+  test('[10.1.1] runs its lifecycle without starting a scheduler', () => {
+    assert.equal(lifecycle.state, 'running');
+    assert.equal(scheduler.isConfigured, false);
+    assert.ok(
+      lifecycle.reports.map((r) => `${r.target}.${r.member}`).includes('SchedulerHost.start'),
     );
-    expect(start).not.toHaveBeenCalled();
-    expect(Object.keys(hookChannels.channels).filter((c) => c.startsWith('scheduler.'))).toEqual(
+    assert.equal(start.mock.calls.length, 0);
+    testMatch.same(
+      Object.keys(hookChannels.channels).filter((c) => c.startsWith('scheduler.')),
       [],
     );
   });
 
-  it('[10.1.2] starts the pruner of the registries when it gets ready', () => {
-    expect(lifecycle.reports.map((r) => `${r.target}.${r.member}`)).toContain(
-      `${RegistryPruner.name}.start`,
+  test('[10.1.2] starts the pruner of the registries when it gets ready', () => {
+    assert.ok(
+      lifecycle.reports
+        .map((r) => `${r.target}.${r.member}`)
+        .includes(`${RegistryPruner.name}.start`),
     );
   });
 });

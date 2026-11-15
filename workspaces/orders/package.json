@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/playbook-orders",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "private": true,
   "description": "An orders API that shows the API documents of Leyyo: OpenAPI with seeded samples of every parameter, body and answer, and Swagger UI",
   "keywords": [
@@ -50,7 +50,7 @@
   "dependencies": {
     "@leyyo/app-infra": "^0.1.36",
     "@leyyo/common-http": "^4.1.211",
-    "@leyyo/core": "^4.1.211",
+    "@leyyo/core": "^4.1.223",
     "@leyyo/doc": "^4.1.40",
     "@leyyo/doc-openapi": "^4.1.40",
     "@leyyo/doc-swagger-ui": "^4.1.40",

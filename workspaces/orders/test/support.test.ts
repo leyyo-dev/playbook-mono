@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { isPortTaken, runEach, startOnFreePort } from '../../../test/support.ts';
 
 /** A failure of a start whose port another process took, as Leyyo wraps it. */
@@ -8,10 +10,10 @@ const portTaken = (): Error =>
   });
 
 describe('[3.1] the shared test helpers', () => {
-  it('[3.1.1] runEach runs every step when one fails, then throws the first failure', async () => {
+  test('[3.1.1] runEach runs every step when one fails, then throws the first failure', async () => {
     const ran: number[] = [];
     const first = new Error('first');
-    await expect(
+    await assert.rejects(
       runEach([
         () => {
           ran.push(1);
@@ -25,11 +27,15 @@ describe('[3.1] the shared test helpers', () => {
           ran.push(3);
         },
       ]),
-    ).rejects.toBe(first);
-    expect(ran).toEqual([1, 2, 3]);
+      (e: unknown) => {
+        assert.equal(e, first);
+        return true;
+      },
+    );
+    testMatch.same(ran, [1, 2, 3]);
   });
 
-  it('[3.1.2] startOnFreePort tries another port when the port was taken in between', async () => {
+  test('[3.1.2] startOnFreePort tries another port when the port was taken in between', async () => {
     const ports: number[] = [];
     let resets = 0;
     const port = await startOnFreePort(
@@ -41,21 +47,25 @@ describe('[3.1] the shared test helpers', () => {
         resets += 1;
       },
     );
-    expect(ports).toHaveLength(3);
-    expect(port).toBe(ports[2]);
-    expect(resets).toBe(2);
+    assert.equal(ports.length, 3);
+    assert.equal(port, ports[2]);
+    assert.equal(resets, 2);
   });
 
-  it('[3.1.3] startOnFreePort throws any other failure at once, and gives up after its attempts', async () => {
+  test('[3.1.3] startOnFreePort throws any other failure at once, and gives up after its attempts', async () => {
     const other = new Error('config');
-    await expect(
+    await assert.rejects(
       startOnFreePort(
         () => Promise.reject(other),
         () => undefined,
       ),
-    ).rejects.toBe(other);
+      (e: unknown) => {
+        assert.equal(e, other);
+        return true;
+      },
+    );
     let tries = 0;
-    await expect(
+    await assert.rejects(
       startOnFreePort(
         () => {
           tries += 1;
@@ -64,9 +74,10 @@ describe('[3.1] the shared test helpers', () => {
         () => undefined,
         2,
       ),
-    ).rejects.toMatchObject({ sensitive: { code: 'EADDRINUSE' } });
-    expect(tries).toBe(2);
-    expect(isPortTaken({ cause: { code: 'EADDRINUSE' } })).toBe(true);
-    expect(isPortTaken(other)).toBe(false);
+      testMatch.error({ sensitive: { code: 'EADDRINUSE' } }),
+    );
+    assert.equal(tries, 2);
+    assert.equal(isPortTaken({ cause: { code: 'EADDRINUSE' } }), true);
+    assert.equal(isPortTaken(other), false);
   });
 });

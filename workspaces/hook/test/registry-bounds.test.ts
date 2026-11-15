@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { hookChannels, RegistryPruner, schedulerRegistry, sourceRegistry } from '../src/index.ts';
 import type { HookSender } from '../src/hooks/hook-channels.ts';
 
@@ -60,41 +61,52 @@ const opened = (pod: string, name: string): Record<string, unknown> => ({
 });
 
 describe('[11.1] the scheduler registry forgets pods', () => {
-  it('[11.1.1] a drained pod is forgotten after REGISTRY_DRAINED_POD_TTL_MS', () => {
+  test('[11.1.1] a drained pod is forgotten after REGISTRY_DRAINED_POD_TTL_MS', () => {
     deploy('billing', 1, 2);
     schedulerRegistry.drained({ service: 'billing', pod: 'billing-1-0' });
     vi.advanceTimersByTime(10 * MINUTE - 1);
     schedulerRegistry.beat({ service: 'billing', pod: 'billing-1-1' });
-    expect(podCount()).toBe(2);
+    assert.equal(podCount(), 2);
     vi.advanceTimersByTime(1);
-    expect(schedulerRegistry.services()[0]?.pods.map((p) => p.pod)).toEqual(['billing-1-1']);
-    expect(schedulerRegistry.dropped.drainedPods).toBe(1);
+    testMatch.same(
+      schedulerRegistry.services()[0]?.pods.map((p) => p.pod),
+      ['billing-1-1'],
+    );
+    assert.equal(schedulerRegistry.dropped.drainedPods, 1);
   });
 
-  it('[11.1.2] a pod not heard of for REGISTRY_SILENT_POD_TTL_MS is forgotten, its service with its last pod', () => {
+  test('[11.1.2] a pod not heard of for REGISTRY_SILENT_POD_TTL_MS is forgotten, its service with its last pod', () => {
     deploy('billing', 1, 1);
     deploy('orders', 1, 1);
     vi.advanceTimersByTime(14 * MINUTE);
     schedulerRegistry.beat({ service: 'orders', pod: 'orders-1-0' });
     vi.advanceTimersByTime(MINUTE);
-    expect(schedulerRegistry.services().map((s) => s.service)).toEqual(['orders']);
-    expect(schedulerRegistry.jobs('billing')).toEqual([]);
-    expect(schedulerRegistry.dropped).toMatchObject({ silentPods: 1, services: 1 });
+    testMatch.same(
+      schedulerRegistry.services().map((s) => s.service),
+      ['orders'],
+    );
+    testMatch.same(schedulerRegistry.jobs('billing'), []);
+    testMatch.like(schedulerRegistry.dropped, { silentPods: 1, services: 1 });
   });
 
-  it('[11.1.3] many deployments keep the pods bounded by age and by REGISTRY_MAX_PODS', () => {
+  test('[11.1.3] many deployments keep the pods bounded by age and by REGISTRY_MAX_PODS', () => {
     for (let release = 0; release < 100; release++) {
       deploy('billing', release);
       vi.advanceTimersByTime(MINUTE);
     }
     // 15 minutes of releases, 3 pods each, but never over the cap.
-    expect(podCount()).toBeLessThanOrEqual(20);
-    expect(schedulerRegistry.dropped.cappedPods).toBeGreaterThan(0);
+    assert.ok(podCount() <= 20);
+    assert.ok(schedulerRegistry.dropped.cappedPods > 0);
     // The newest release is kept.
-    expect(schedulerRegistry.services()[0]?.pods.map((p) => p.pod)).toContain('billing-99-2');
+    assert.ok(
+      schedulerRegistry
+        .services()[0]
+        ?.pods.map((p) => p.pod)
+        .includes('billing-99-2'),
+    );
   });
 
-  it('[11.1.4] runs are kept up to REGISTRY_MAX_RUNS', () => {
+  test('[11.1.4] runs are kept up to REGISTRY_MAX_RUNS', () => {
     deploy('billing', 1, 1);
     for (let n = 0; n < 12; n++) {
       schedulerRegistry.run(
@@ -103,30 +115,30 @@ describe('[11.1] the scheduler registry forgets pods', () => {
         SENDER,
       );
     }
-    expect(schedulerRegistry.runs().map((r) => r.runId)).toEqual([
-      'r-11',
-      'r-10',
-      'r-9',
-      'r-8',
-      'r-7',
-    ]);
-    expect(schedulerRegistry.dropped.runs).toBe(7);
+    testMatch.same(
+      schedulerRegistry.runs().map((r) => r.runId),
+      ['r-11', 'r-10', 'r-9', 'r-8', 'r-7'],
+    );
+    assert.equal(schedulerRegistry.dropped.runs, 7);
   });
 });
 
 describe('[11.2] the source registry forgets connections', () => {
-  it('[11.2.1] a closed connection is forgotten after REGISTRY_CLOSED_CONNECTION_TTL_MS', () => {
+  test('[11.2.1] a closed connection is forgotten after REGISTRY_CLOSED_CONNECTION_TTL_MS', () => {
     sourceRegistry.opened(opened('p-1', 'main'), SENDER);
     sourceRegistry.opened(opened('p-1', 'reports'), SENDER);
     sourceRegistry.closed(opened('p-1', 'main'), SENDER);
     vi.advanceTimersByTime(60 * MINUTE - 1);
-    expect(sourceRegistry.connections()).toHaveLength(2);
+    assert.equal(sourceRegistry.connections().length, 2);
     vi.advanceTimersByTime(1);
-    expect(sourceRegistry.connections().map((c) => c.name)).toEqual(['reports']);
-    expect(sourceRegistry.dropped.closed).toBe(1);
+    testMatch.same(
+      sourceRegistry.connections().map((c) => c.name),
+      ['reports'],
+    );
+    assert.equal(sourceRegistry.dropped.closed, 1);
   });
 
-  it('[11.2.2] at most REGISTRY_MAX_CONNECTIONS are kept, the closed ones going first', () => {
+  test('[11.2.2] at most REGISTRY_MAX_CONNECTIONS are kept, the closed ones going first', () => {
     for (let n = 0; n < 100; n++) {
       sourceRegistry.opened(opened(`p-${String(n)}`, 'main'), SENDER);
       if (n % 2 === 0) {
@@ -134,16 +146,16 @@ describe('[11.2] the source registry forgets connections', () => {
       }
     }
     const kept = sourceRegistry.connections();
-    expect(kept).toHaveLength(20);
+    assert.equal(kept.length, 20);
     // Every open connection of the last 20 pods is kept, closed ones made room.
-    expect(kept.filter((c) => c.isOpen).length).toBeGreaterThanOrEqual(10);
-    expect(kept.map((c) => c.pod)).toContain('p-99');
-    expect(sourceRegistry.dropped.capped).toBe(80);
+    assert.ok(kept.filter((c) => c.isOpen).length >= 10);
+    assert.ok(kept.map((c) => c.pod).includes('p-99'));
+    assert.equal(sourceRegistry.dropped.capped, 80);
   });
 });
 
 describe('[11.3] the channels are bounded', () => {
-  it('[11.3.1] events on many channels no module handles keep HOOK_MAX_RELAY_CHANNELS channels', async () => {
+  test('[11.3.1] events on many channels no module handles keep HOOK_MAX_RELAY_CHANNELS channels', async () => {
     for (let n = 0; n < 50; n++) {
       await hookChannels.take(`spam.event-${String(n)}`, { n }, SENDER);
     }
@@ -153,37 +165,37 @@ describe('[11.3] the channels are bounded', () => {
       await hookChannels.take(`spam.event-${String(n)}`, { n }, SENDER);
     }
     const channels = Object.keys(hookChannels.channels);
-    expect(channels.filter((c) => c.startsWith('spam.'))).toHaveLength(5);
-    expect(channels).toContain('scheduler.beat');
-    expect(hookChannels.dropped.channels).toBe(55);
+    assert.equal(channels.filter((c) => c.startsWith('spam.')).length, 5);
+    assert.ok(channels.includes('scheduler.beat'));
+    assert.equal(hookChannels.dropped.channels, 55);
   });
 
-  it('[11.3.2] polls of unknown channels and new groups keep nothing beyond the bounds', async () => {
+  test('[11.3.2] polls of unknown channels and new groups keep nothing beyond the bounds', async () => {
     for (let n = 0; n < 50; n++) {
       hookChannels.poll(`nobody.writes-${String(n)}`, { mode: 'shared', group: 'g' });
       hookChannels.poll(`nobody.writes-${String(n)}`, { mode: 'broadcast' });
     }
-    expect(hookChannels.channels).toEqual({});
+    testMatch.same(hookChannels.channels, {});
     await hookChannels.write('demo.do-it', { n: 1 });
     for (let n = 0; n < 50; n++) {
       hookChannels.poll('demo.do-it', { mode: 'shared', group: `group-${String(n)}` });
     }
-    expect(hookChannels.groupCount('demo.do-it')).toBe(5);
+    assert.equal(hookChannels.groupCount('demo.do-it'), 5);
   });
 });
 
 describe('[11.4] the pruner', () => {
-  it('[11.4.1] prunes on its timer while nobody reads, and stops', () => {
+  test('[11.4.1] prunes on its timer while nobody reads, and stops', () => {
     const pruner = new RegistryPruner();
     pruner.start();
     deploy('billing', 1, 1);
     sourceRegistry.opened(opened('p-1', 'main'), SENDER);
     sourceRegistry.closed(opened('p-1', 'main'), SENDER);
     vi.advanceTimersByTime(61 * MINUTE);
-    expect(schedulerRegistry.dropped.silentPods).toBe(1);
-    expect(sourceRegistry.dropped.closed).toBe(1);
-    expect(pruner.isRunning).toBe(true);
+    assert.equal(schedulerRegistry.dropped.silentPods, 1);
+    assert.equal(sourceRegistry.dropped.closed, 1);
+    assert.equal(pruner.isRunning, true);
     pruner.stop();
-    expect(pruner.isRunning).toBe(false);
+    assert.equal(pruner.isRunning, false);
   });
 });
