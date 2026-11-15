@@ -28,16 +28,24 @@ An orders API of a shop that shows the API documents of Leyyo: the OpenAPI docum
 (`@leyyo/doc-openapi`) with a sample of every parameter, request body and answer, and Swagger UI
 next to it (`@leyyo/doc-swagger-ui`).
 
-| Route                     | What it does                                                   |
-| ------------------------- | -------------------------------------------------------------- |
-| `GET /orders`             | the caller's orders, newest first (`limit`, `offset`, filters) |
-| `GET /orders/:orderId`    | one order of the caller                                        |
-| `POST /orders`            | places an order, once per `Idempotency-Key` of the caller      |
-| `GET /infra/openapi.json` | the OpenAPI document                                           |
-| `GET /infra/openapi`      | Swagger UI                                                     |
+| Route                     | What it does                                              |
+| ------------------------- | --------------------------------------------------------- |
+| `GET /orders`             | the caller's orders, newest first (`limit`, `offset`)     |
+| `POST /orders/filter`     | the caller's orders that match a filter (`pag`, below)    |
+| `GET /orders/:orderId`    | one order of the caller                                   |
+| `POST /orders`            | places an order, once per `Idempotency-Key` of the caller |
+| `GET /infra/openapi.json` | the OpenAPI document                                      |
+| `GET /infra/openapi`      | Swagger UI                                                |
 
 Every path is below `PRJ_CONTEXT_PATH` (`/playbook-orders`); the server listens on `PRJ_PORT`
 (7251).
+
+A list follows the `pag` rule: `GET /orders` takes only `limit` and `offset`; a search, conditions
+and a sort go in the body of `POST /orders/filter?limit=&offset=` (`OrderFilter`: `query`,
+`where`, `orderBy`). The fields are `status`, `email`, `address.country`, `address.city`, `total`
+and `createdAt`; each operator is checked against the field's type, and anything else is a 400
+`BadRequestError`. `src/list-filter.ts` does it; the hook application has the same file, as the
+two applications share no package.
 
 ## Customers
 

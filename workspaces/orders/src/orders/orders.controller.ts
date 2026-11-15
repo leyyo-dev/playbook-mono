@@ -1,15 +1,27 @@
 import { Fqn, NotFoundError, type HandlerContext } from '@leyyo/core';
-import { HttpList } from '@leyyo/common-http';
+import type { HttpList } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
+import { listFilter, type FilterFields } from '../list-filter.ts';
 import { orderStore } from './order-store.ts';
 import { customerOfCall, OrdersAuth } from './orders-auth.ts';
 import {
   OrdersApi,
   type NewOrderDto,
   type OrderDto,
+  type OrderFilter,
   type OrderIdDto,
   type OrderQuery,
 } from './orders.api.ts';
+
+/** The fields `POST /orders/filter` filters and sorts by. */
+const ORDER_FIELDS: FilterFields<OrderDto> = {
+  status: { type: 'text', of: (o) => o.status },
+  email: { type: 'text', of: (o) => o.email },
+  'address.country': { type: 'text', of: (o) => o.address.country },
+  'address.city': { type: 'text', of: (o) => o.address.city },
+  total: { type: 'number', of: (o) => o.total },
+  createdAt: { type: 'text', of: (o) => o.createdAt.toISOString() },
+};
 
 /**
  * Serves `OrdersApi` from the memory store, to the customers of `ORDERS_API_KEYS` (`@OrdersAuth`):
@@ -19,15 +31,21 @@ import {
 @Controller()
 @OrdersAuth()
 export class OrdersController extends OrdersApi {
-  /** The orders of the caller's customer, filtered and cut to the page. */
+  /** The orders of the caller's customer, cut to the page. */
   override list(input: OrderQuery, ctx?: HandlerContext): Promise<HttpList<OrderDto>> {
-    const all = orderStore
-      .list(customerOfCall(ctx))
-      .filter((o) => input.status === undefined || o.status === input.status)
-      .filter((o) => input.country === undefined || o.address.country === input.country);
-    const items = all.slice(input.offset, input.offset + input.limit);
-    return Promise.resolve(
-      HttpList.of(items, { limit: input.limit, offset: input.offset, total: all.length }),
+    return Promise.resolve(listFilter.page(orderStore.list(customerOfCall(ctx)), input));
+  }
+
+  /**
+   * The orders of the caller's customer that match the filter, cut to the page;
+   * `BadRequestError` for a field, an operator or values the list does not take.
+   */
+  override filter(input: OrderFilter, ctx?: HandlerContext): Promise<HttpList<OrderDto>> {
+    return Promise.try(() =>
+      listFilter.page(
+        listFilter.apply(orderStore.list(customerOfCall(ctx)), input, ORDER_FIELDS),
+        input,
+      ),
     );
   }
 

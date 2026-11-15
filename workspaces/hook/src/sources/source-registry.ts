@@ -1,4 +1,5 @@
-import { logger, type SecretDigest, type SourceOpened } from '@leyyo/core';
+import { config, logger, type SecretDigest, type SourceOpened } from '@leyyo/core';
+import { RegistryConfig } from '../config/registry.config.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
 
 /**
@@ -81,6 +82,20 @@ interface SourceIdentity {
   readonly name: string;
 }
 
+/** A connection as kept: its view and when the server took its close (server time, ms). */
+interface KeptConnection {
+  readonly view: SourceConnection;
+  readonly closedSeenAt?: number;
+}
+
+/** What the registry forgot since the start, by why. */
+interface SourcesDropped {
+  /** Closed connections forgotten after `REGISTRY_CLOSED_CONNECTION_TTL_MS`. */
+  readonly closed: number;
+  /** Connections forgotten over `REGISTRY_MAX_CONNECTIONS`. */
+  readonly capped: number;
+}
+
 const log = logger.named('leyyo.playbook.hook.sources');
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -108,10 +123,17 @@ const identityOf = (data: Record<string, unknown>): SourceIdentity | undefined =
  * `{area}.closed` (each event names its service and pod), kept in memory, and which services use the same secret (equal digests). It
  * registers its channels on the hook plumbing with `register()` and answers the request
  * `sources.connections`.
+ *
+ * Bounded: a closed connection is forgotten `REGISTRY_CLOSED_CONNECTION_TTL_MS` after its close,
+ * and at most `REGISTRY_MAX_CONNECTIONS` are kept (the oldest closed ones go first, then the oldest
+ * open ones: a pod that died without closing leaves open ones behind). Logged and counted
+ * (`dropped`).
  */
 class SourceRegistry {
-  private readonly _connections = new Map<string, SourceConnection>();
+  /** Least recently opened or closed first. */
+  private readonly _connections = new Map<string, KeptConnection>();
   private _isRegistered = false;
+  private _dropped: SourcesDropped = { closed: 0, capped: 0 };
 
   /** Registers the channels of every data-source area on the plumbing; once. */
   register(): void {
@@ -142,7 +164,7 @@ class SourceRegistry {
     // Wire data: every field is checked, nothing is taken on trust from the type.
     const section = data['config'];
     const sharedWith = data['sharedWith'];
-    this._connections.set(this._keyOf(id), {
+    this._keep(this._keyOf(id), {
       ...id,
       tech: textOf(data['tech']),
       driver: textOf(data['driver']),
@@ -174,20 +196,26 @@ class SourceRegistry {
       return;
     }
     const key = this._keyOf(id);
-    const known = this._connections.get(key);
+    const known = this._connections.get(key)?.view;
     if (known !== undefined) {
-      this._connections.set(key, {
-        ...known,
-        isOpen: false,
-        closedAt: textOf(data['closedAt']),
-        openMs: typeof data['openMs'] === 'number' ? data['openMs'] : 0,
-      });
+      this._keep(
+        key,
+        {
+          ...known,
+          isOpen: false,
+          closedAt: textOf(data['closedAt']),
+          openMs: typeof data['openMs'] === 'number' ? data['openMs'] : 0,
+        },
+        Date.now(),
+      );
     }
   }
 
-  /** The connections, by service, pod, area and name. */
+  /** The connections, by service, pod, area and name; what aged out is forgotten first. */
   connections(filter: ConnectionFilter = {}): readonly SourceConnection[] {
+    this.prune();
     return [...this._connections.values()]
+      .map((k) => k.view)
       .filter(
         (c) =>
           (filter.service === undefined || c.service === filter.service) &&
@@ -198,8 +226,9 @@ class SourceRegistry {
 
   /** Every secret digest of the connections with its users; the shared ones first. */
   digests(): readonly SharedDigest[] {
+    this.prune();
     const byDigest = new Map<string, { keyId: string; value: string; users: DigestUser[] }>();
-    for (const c of this._connections.values()) {
+    for (const { view: c } of this._connections.values()) {
       for (const [field, value] of Object.entries(c.fields)) {
         if (!isDigest(value)) {
           continue;
@@ -218,9 +247,70 @@ class SourceRegistry {
       .sort((a, b) => Number(b.isShared) - Number(a.isShared) || a.value.localeCompare(b.value));
   }
 
-  /** Forgets every connection. Only for tests. */
+  /**
+   * Forgets the connections closed `REGISTRY_CLOSED_CONNECTION_TTL_MS` ago or earlier; logged and
+   * counted. The pruner calls it on a timer; the reads call it too.
+   */
+  prune(): void {
+    const ttl = Math.max(1, config.get(RegistryConfig).closedConnectionTtlMs);
+    const now = Date.now();
+    let closed = 0;
+    for (const [key, kept] of this._connections) {
+      if (kept.closedSeenAt !== undefined && now - kept.closedSeenAt >= ttl) {
+        this._connections.delete(key);
+        closed += 1;
+      }
+    }
+    if (closed > 0) {
+      this._dropped = { ...this._dropped, closed: this._dropped.closed + closed };
+      log.info('closed connections forgotten', { dropped: closed, closedConnectionTtlMs: ttl });
+    }
+  }
+
+  /** What was forgotten since the start. */
+  get dropped(): SourcesDropped {
+    return this._dropped;
+  }
+
+  /** Forgets every connection and the counts. Only for tests. */
   $testReset(): void {
     this._connections.clear();
+    this._dropped = { closed: 0, capped: 0 };
+  }
+
+  /**
+   * Keeps a connection last and forgets the ones over `REGISTRY_MAX_CONNECTIONS`: the oldest
+   * closed ones first, then the oldest open ones.
+   */
+  private _keep(key: string, view: SourceConnection, closedSeenAt?: number): void {
+    this._connections.delete(key);
+    this._connections.set(key, { view, ...(closedSeenAt === undefined ? {} : { closedSeenAt }) });
+    const max = Math.max(1, config.get(RegistryConfig).maxConnections);
+    let excess = this._connections.size - max;
+    if (excess <= 0) {
+      return;
+    }
+    const entries = [...this._connections];
+    const victims = [
+      ...entries.filter(([, k]) => !k.view.isOpen),
+      ...entries.filter(([, k]) => k.view.isOpen),
+    ];
+    let open = 0;
+    for (const [name, kept] of victims) {
+      if (excess <= 0) {
+        break;
+      }
+      this._connections.delete(name);
+      open += kept.view.isOpen ? 1 : 0;
+      excess -= 1;
+    }
+    const dropped = entries.length - this._connections.size;
+    this._dropped = { ...this._dropped, capped: this._dropped.capped + dropped };
+    log.warn('connections forgotten over REGISTRY_MAX_CONNECTIONS', {
+      dropped,
+      open,
+      maxConnections: max,
+    });
   }
 
   private _filterOf(data: Record<string, unknown>): ConnectionFilter {

@@ -6,7 +6,12 @@ import { AxiosProvider } from '@leyyo/http-axios';
 import type { HookTransport } from '@leyyo/core';
 import { httpServer } from '@leyyo/server';
 import { NodeHttpProvider } from '@leyyo/server-node';
-import { HooksController, SchedulerRegistryController, SourcesController } from '../src/index.ts';
+import {
+  HooksController,
+  SchedulerJobsController,
+  SchedulerRegistryController,
+  SourcesController,
+} from '../src/index.ts';
 
 /** The server of a test file: every controller of the application on a free port. */
 export interface TestServer {
@@ -33,7 +38,12 @@ export async function startServer(
     .http({ port: 0, host: '127.0.0.1', contextPath: 'playbook-hook' })
     .attach();
   httpServer.mount({
-    controllers: [HooksController, SourcesController, SchedulerRegistryController],
+    controllers: [
+      HooksController,
+      SourcesController,
+      SchedulerRegistryController,
+      SchedulerJobsController,
+    ],
   });
   const address = await server.listen();
   const baseUrl = `http://127.0.0.1:${String(address.port)}/playbook-hook`;

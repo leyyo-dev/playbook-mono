@@ -1,6 +1,11 @@
 import { BadRequestError, config, DeveloperError, logger } from '@leyyo/core';
 import { HookConfig } from '../config/hook.config.ts';
-import { ChannelLog, type ChannelLogLimits, type ChannelRead } from './channel-log.ts';
+import {
+  ChannelLog,
+  type ChannelLogDropped,
+  type ChannelLogLimits,
+  type ChannelRead,
+} from './channel-log.ts';
 import { HookChannelInvalidError } from './errors/hook-channel-invalid.error.ts';
 import { HookChannelUnknownError } from './errors/hook-channel-unknown.error.ts';
 import type { HookPollResponse } from '@leyyo/http';
@@ -96,14 +101,26 @@ class HookChannels {
     return this._log.channels();
   }
 
+  /** What the log dropped (relay channels, groups) since the start. */
+  get dropped(): ChannelLogDropped {
+    return this._log.dropped;
+  }
+
+  /** The number of shared-poll groups a channel keeps. */
+  groupCount(channel: string): number {
+    return this._log.groupCount(channel);
+  }
+
   /**
    * Takes an event: keeps it on its channel (so it can be polled) and hands it to the channel's
-   * handlers, in order. A channel without handlers is kept all the same.
+   * handlers, in order. A channel without handlers is kept all the same, as a relay channel
+   * between services: at most `HOOK_MAX_RELAY_CHANNELS` of them, the least recently written one
+   * dropped first.
    * @throws {HookChannelInvalidError} for a malformed channel; what a handler throws.
    */
   async take(channel: string, data: unknown, sender: HookSender): Promise<void> {
     this.check(channel);
-    this._log.append(channel, data, this._limits());
+    this._log.append(channel, data, this._limits(), !this._events.has(channel));
     for (const handler of this._events.get(channel) ?? []) {
       await handler(data, sender);
     }
@@ -146,7 +163,9 @@ class HookChannels {
    * reaches one poll of the group; a new group starts where a first broadcast poll would, at the
    * oldest item kept. Polls are answered one after the other, so two polls of a group never get
    * the same items. Without a `mode` (an older transport), a poll with a `group` is `shared`, one
-   * without reads by its cursor. `instance` is only for bookkeeping.
+   * without reads by its cursor. `instance` is only for bookkeeping. A poll never makes a channel;
+   * each channel keeps at most `HOOK_MAX_GROUPS` groups, and drops one not polled for
+   * `HOOK_GROUP_IDLE_MS` (it starts again at the oldest item kept).
    * @throws {HookChannelInvalidError}; `BadRequestError` for an unknown mode.
    */
   poll(channel: string, query: HookPollQuery): HookPollResponse {
@@ -172,14 +191,20 @@ class HookChannels {
     }
   }
 
+  /** Drops the groups that were not polled for `HOOK_GROUP_IDLE_MS`; the pruner calls it. */
+  prune(): void {
+    this._log.prune(this._limits());
+  }
+
   /** Forgets the items of every channel; the handlers stay. Only for tests. */
   $testReset(): void {
     this._log.$testReset();
   }
 
   private _limits(): ChannelLogLimits {
-    const { retention, maxPollItems } = config.get(HookConfig);
-    return { retention, maxPollItems };
+    const { retention, maxPollItems, maxRelayChannels, maxGroups, groupIdleMs } =
+      config.get(HookConfig);
+    return { retention, maxPollItems, maxRelayChannels, maxGroups, groupIdleMs };
   }
 
   /**

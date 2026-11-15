@@ -58,8 +58,31 @@ timing provider (`scheduler.isConfigured`) its host starts nothing (no store, ti
 command channel).
 
 **Everything is kept in memory.** This is a reference of the contract, not a product: a restart
-forgets every connection, job, run and queued command, each channel keeps its newest
-`HOOK_RETENTION` items, and one process serves everything (no state shared between replicas).
+forgets every connection, job, run and queued command, and one process serves everything (no
+state shared between replicas).
+
+**Everything it keeps is bounded**, by count or by age, with the defaults below (see
+[Environment](#environment)); what is dropped is logged and counted (`dropped` of
+`hookChannels`, `schedulerRegistry` and `sourceRegistry`), never silently. Pod names change on
+every Kubernetes deployment, so nothing keyed by a pod may live as long as the server.
+
+| What                            | Bound                                                                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| items of a channel              | the newest `HOOK_RETENTION` (1000)                                                                                                   |
+| relay channels (no module)      | `HOOK_MAX_RELAY_CHANNELS` (100); the least recently written one is dropped with its items                                            |
+| shared-poll groups of a channel | `HOOK_MAX_GROUPS` (1000), and none idle for `HOOK_GROUP_IDLE_MS` (1 hour)                                                            |
+| scheduler pods                  | drained: `REGISTRY_DRAINED_POD_TTL_MS` (10 min); silent: `REGISTRY_SILENT_POD_TTL_MS` (15 min); at most `REGISTRY_MAX_PODS` (10 000) |
+| scheduler services              | forgotten with their last pod; a new announcement declares them again                                                                |
+| scheduler runs                  | the newest `REGISTRY_MAX_RUNS` (1000)                                                                                                |
+| data-source connections         | closed: `REGISTRY_CLOSED_CONNECTION_TTL_MS` (1 hour); at most `REGISTRY_MAX_CONNECTIONS` (10 000), closed ones first                 |
+
+A channel no module handles is a relay between services (one sends, another polls); a poll never
+makes a channel. A dropped group, or a broadcast cursor ahead of its channel (the channel was
+dropped and made anew, or the server restarted), reads again from the oldest item kept: an item
+may come twice, never be skipped. `RegistryPruner` prunes every `REGISTRY_PRUNE_INTERVAL_MS`
+(1 minute; the timer is `unref`'d and stops at shutdown), and every read prunes too. A pod that
+dies without closing its connections leaves them open until `REGISTRY_MAX_CONNECTIONS` pushes them
+out: the data-source events have no heartbeat.
 
 ## Run it
 
@@ -102,11 +125,14 @@ The application's own API, not under `/leyyo/`:
 
 | Route                                                                           | What it does                                                           |
 | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `GET /registry/sources/connections?service=&area=&limit=&offset=`               | the connections by service, pod, area and name                         |
+| `GET /registry/sources/connections?limit=&offset=`                              | the connections by service, pod, area and name                         |
+| `POST /registry/sources/connections/filter?limit=&offset=` (`FilterInput`)      | the connections that match a filter                                    |
 | `GET /registry/sources/secrets`                                                 | every secret digest with its users; `isShared` across services         |
 | `GET /registry/scheduler/services`                                              | the services: version, pods (last beat, drained), jobs                 |
-| `GET /registry/scheduler/jobs?service=`                                         | the jobs with their control (pause, switch, stop)                      |
-| `GET /registry/scheduler/runs?service=&job=&limit=&offset=`                     | the runs, newest first                                                 |
+| `GET /registry/scheduler/jobs?limit=&offset=`                                   | the jobs with their control (pause, switch, stop)                      |
+| `POST /registry/scheduler/jobs/filter?limit=&offset=` (`FilterInput`)           | the jobs that match a filter                                           |
+| `GET /registry/scheduler/runs?limit=&offset=`                                   | the runs, newest first                                                 |
+| `POST /registry/scheduler/runs/filter?limit=&offset=` (`FilterInput`)           | the runs that match a filter                                           |
 | `POST /registry/scheduler/jobs/:job/trigger` (`payload?`, `isDryRun?`, `by?`)   | queues `scheduler.trigger-job` (202 `{ channel, service?, queuedAt }`) |
 | `POST /registry/scheduler/jobs/:job/pause` (`reason`, `from?`, `until?`, `by?`) | queues `scheduler.pause-job`                                           |
 | `POST /registry/scheduler/jobs/:job/resume`, `/enable`, `/disable`              | queue `scheduler.resume-job`, `enable-job`, `disable-job`              |
@@ -114,7 +140,25 @@ The application's own API, not under `/leyyo/`:
 | `POST /registry/scheduler/runs/:runId/cancel`, `/clear`                         | queue `scheduler.cancel-run`, `clear-run`                              |
 | `POST /registry/scheduler/stop-all`, `/start-all` (`service`, `reason?`, `by?`) | queue `scheduler.stop-all`, `start-all` for one service                |
 
-Lists answer `{ items, pagination }`. A queued command is kept on its channel for the polls and,
+Lists answer `{ items, pagination }` and follow the `pag` rule: a `GET` takes only `limit` and
+`offset`; a search, conditions and a sort go in the body of `POST .../filter` (paging still in
+the query):
+
+```json
+{
+  "query": "billing",
+  "where": [{ "name": "status", "op": "in", "values": ["failed", "cancelled"] }],
+  "orderBy": [{ "name": "startedAt", "direction": "desc" }]
+}
+```
+
+Each list allows its own fields (named in its route's JSDoc) and checks every operator against the
+field's type (text: `eq`, `in`, `starts`, `ends`, `contains`, `gt` ... `between` and their
+`not-`; numbers: the comparisons and `in`; booleans: `true`, `false`; every type: `eq`, `null`,
+`undefined`); `matches` is not taken. Anything else is a 400 `BadRequestError`. The service of a
+job or a run is a filter, not a path scope: a job and a run belong to the scheduler registry, the
+service is one of their fields. The job commands are served by `SchedulerJobsController`
+(`/registry/scheduler/jobs/:job/...`), the rest by `SchedulerRegistryController`. A queued command is kept on its channel for the polls and,
 with a broker, published to `leyyo.{channel}`; it runs when a scheduler consumes it.
 
 ### The target service of a command
@@ -170,19 +214,29 @@ catalog).
 
 ## Environment
 
-| Key                   | Default         | What it is                                     |
-| --------------------- | --------------- | ---------------------------------------------- |
-| `PRJ_CONTEXT_PATH`    | `playbook-hook` | the prefix of every route                      |
-| `PRJ_SUB_DOMAIN`      |                 | the subdomain, when it has one                 |
-| `PRJ_HOST`            | `0.0.0.0`       | the address it listens on                      |
-| `PRJ_PORT`            | `7250`          | the port it listens on                         |
-| `IS_LOCAL`            | `false`         | a developer machine: the routes may run open   |
-| `HOOK_TOKENS`         |                 | bearer tokens (secret)                         |
-| `HOOK_API_KEYS`       |                 | API keys (secret)                              |
-| `HOOK_RETENTION`      | `1000`          | items kept per channel                         |
-| `HOOK_MAX_POLL_ITEMS` | `100`           | items given per poll                           |
-| `HOOK_BROKER_DRIVER`  | `none`          | `none`, `nats` or `rabbitmq`                   |
-| `HOOK_BROKER_GROUP`   | `playbook-hook` | the first part of the server's consumer groups |
+| Key                                 | Default         | What it is                                     |
+| ----------------------------------- | --------------- | ---------------------------------------------- |
+| `PRJ_CONTEXT_PATH`                  | `playbook-hook` | the prefix of every route                      |
+| `PRJ_SUB_DOMAIN`                    |                 | the subdomain, when it has one                 |
+| `PRJ_HOST`                          | `0.0.0.0`       | the address it listens on                      |
+| `PRJ_PORT`                          | `7250`          | the port it listens on                         |
+| `IS_LOCAL`                          | `false`         | a developer machine: the routes may run open   |
+| `HOOK_TOKENS`                       |                 | bearer tokens (secret)                         |
+| `HOOK_API_KEYS`                     |                 | API keys (secret)                              |
+| `HOOK_RETENTION`                    | `1000`          | items kept per channel                         |
+| `HOOK_MAX_POLL_ITEMS`               | `100`           | items given per poll                           |
+| `HOOK_MAX_RELAY_CHANNELS`           | `100`           | channels kept that no module handles           |
+| `HOOK_MAX_GROUPS`                   | `1000`          | shared-poll groups kept per channel            |
+| `HOOK_GROUP_IDLE_MS`                | `3600000`       | a group not polled this long is dropped        |
+| `REGISTRY_DRAINED_POD_TTL_MS`       | `600000`        | a drained pod is forgotten after this          |
+| `REGISTRY_SILENT_POD_TTL_MS`        | `900000`        | a pod not heard of this long is forgotten      |
+| `REGISTRY_MAX_PODS`                 | `10000`         | scheduler pods kept over every service         |
+| `REGISTRY_MAX_RUNS`                 | `1000`          | scheduler runs kept                            |
+| `REGISTRY_CLOSED_CONNECTION_TTL_MS` | `3600000`       | a closed connection is forgotten after this    |
+| `REGISTRY_MAX_CONNECTIONS`          | `10000`         | connections kept                               |
+| `REGISTRY_PRUNE_INTERVAL_MS`        | `60000`         | how often the pruner runs                      |
+| `HOOK_BROKER_DRIVER`                | `none`          | `none`, `nats` or `rabbitmq`                   |
+| `HOOK_BROKER_GROUP`                 | `playbook-hook` | the first part of the server's consumer groups |
 
 Plus the keys of `@leyyo/app-infra` (`INFRA_*`), of the log (`LOG_*`) and of `CommonConfig`
 (`NODE_ENV`, ...); `leyyo config -w hook` lists them all.

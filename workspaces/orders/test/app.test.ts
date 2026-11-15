@@ -3,7 +3,7 @@ import { config, lifecycle, provider } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { httpServer } from '@leyyo/server';
 import { orderStore } from '../src/index.ts';
-import { freePort } from '../../../test/support.ts';
+import { runEach, startOnFreePort } from '../../../test/support.ts';
 
 type Json = Record<string, unknown>;
 
@@ -19,33 +19,53 @@ const BOB = 'bob-key-0002';
 let baseUrl = '';
 let doc: Json = {};
 
+/** Undoes a start, also a failed one: the lifecycle, the server, the store and the config. */
+const reset = (): Promise<void> =>
+  runEach([
+    async () => {
+      if (lifecycle.state === 'running') {
+        await lifecycle.stop();
+      }
+    },
+    () => {
+      lifecycle.$testReset();
+    },
+    () => {
+      httpServer.$testReset();
+    },
+    () => {
+      provider.$testClear('http-server');
+    },
+    () => {
+      provider.$testClear('api-doc');
+    },
+    () => {
+      orderStore.$testReset();
+    },
+    () => {
+      config.$testReset();
+    },
+  ]);
+
 beforeAll(async () => {
-  const port = String(await freePort());
-  config.load({
-    sources: [
-      testTool.source({
-        PRJ_HOST: '127.0.0.1',
-        PRJ_PORT: port,
-        ORDERS_API_KEYS: `alice:${ALICE};bob:${BOB};broken`,
-      }),
-    ],
-  });
-  await lifecycle.start();
-  baseUrl = `http://127.0.0.1:${port}/playbook-orders`;
+  const port = await startOnFreePort(async (free) => {
+    config.load({
+      sources: [
+        testTool.source({
+          PRJ_HOST: '127.0.0.1',
+          PRJ_PORT: String(free),
+          ORDERS_API_KEYS: `alice:${ALICE};bob:${BOB};broken`,
+        }),
+      ],
+    });
+    await lifecycle.start();
+    return free;
+  }, reset);
+  baseUrl = `http://127.0.0.1:${String(port)}/playbook-orders`;
   doc = (await (await fetch(`${baseUrl}/infra/openapi.json`)).json()) as Json;
 });
 
-afterAll(async () => {
-  if (lifecycle.state === 'running') {
-    await lifecycle.stop();
-  }
-  lifecycle.$testReset();
-  httpServer.$testReset();
-  provider.$testClear('http-server');
-  provider.$testClear('api-doc');
-  orderStore.$testReset();
-  config.$testReset();
-});
+afterAll(reset);
 
 describe('[1.1] the OpenAPI document', () => {
   it('[1.1.1] is served with Swagger UI next to it', async () => {
@@ -64,10 +84,15 @@ describe('[1.1] the OpenAPI document', () => {
     expect(body['email']).toMatch(/@example\.com$/);
     expect(body['paymentToken']).toBe('********');
     expect(typeof body['refundIban']).toBe('string');
+    // The list takes only the paging in its query (`pag`); the filters go in a body.
     const list = paths['/playbook-orders/orders']?.['get'] ?? {};
-    const parameters = list['parameters'] as Json[];
-    const status = parameters.find((p) => p['name'] === 'status');
-    expect(['draft', 'paid', 'shipped', 'cancelled']).toContain(status?.['example']);
+    const parameters = (list['parameters'] as Json[]).map((p) => p['name']);
+    expect(parameters).toEqual(expect.arrayContaining(['limit', 'offset']));
+    expect(parameters).not.toContain('status');
+    const filter = paths['/playbook-orders/orders/filter']?.['post'] ?? {};
+    expect(Object.keys(exampleOf(filter['requestBody']))).toEqual(
+      expect.arrayContaining(['where']),
+    );
     const one = paths['/playbook-orders/orders/{orderId}']?.['get'] ?? {};
     const order = exampleOf((one['responses'] as Json)['200']);
     expect(order['id']).not.toBe((order['lines'] as Json[])[0]?.['productId']);
@@ -161,5 +186,49 @@ describe('[1.2] the customers of the orders', () => {
     const bob = await place(BOB, key, sampleOrder({ note: 'another order' }));
     expect(bob.status).toBe(201);
     expect(((await bob.json()) as Json)['id']).not.toBe(id);
+  });
+});
+
+describe('[1.3] the list of the orders follows pag', () => {
+  /** A list call of a customer; the body makes it `POST /orders/filter`. */
+  const list = async (path: string, body?: Json): Promise<{ status: number; body: Json }> => {
+    const reply = await fetch(`${baseUrl}${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { 'content-type': 'application/json', 'api-key': BOB, 'accept-language': 'en' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: reply.status, body: (await reply.json()) as Json };
+  };
+
+  it('[1.3.1] GET takes only the paging; the filters go to POST /orders/filter', async () => {
+    const izmir = sampleOrder({
+      address: { street: 'Main 1', city: 'Izmir', country: 'TR' },
+      note: 'filter',
+    });
+    await place(BOB, crypto.randomUUID(), izmir);
+    const all = await list('/orders?limit=100&status=paid');
+    // A filter in the query is no filter.
+    expect((all.body['items'] as Json[]).length).toBeGreaterThan(0);
+    const found = await list('/orders/filter?limit=1', {
+      where: [
+        { name: 'status', op: 'in', values: ['draft', 'paid'] },
+        { name: 'address.city', op: 'eq', values: ['Izmir'] },
+      ],
+      orderBy: [{ name: 'createdAt', direction: 'desc' }],
+    });
+    expect(found.status).toBe(200);
+    expect(found.body['pagination']).toEqual({ limit: 1, offset: 0, total: 1 });
+    expect((found.body['items'] as Json[])[0]?.['address']).toMatchObject({ city: 'Izmir' });
+  });
+
+  it('[1.3.2] a field or an operator the list does not take is a 400', async () => {
+    const refused = await list('/orders/filter', {
+      where: [{ name: 'paymentToken', op: 'eq', values: ['x'] }],
+    });
+    expect(refused.status).toBe(400);
+    const wrongOp = await list('/orders/filter', {
+      where: [{ name: 'total', op: 'starts', values: [1] }],
+    });
+    expect(wrongOp.status).toBe(400);
   });
 });

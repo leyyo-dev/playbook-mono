@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { BadRequestError } from '@leyyo/core';
 import { sourceHookTool, systemInfo, type DigestKey, type SourceOpened } from '@leyyo/core';
 import { sqls } from '@leyyo/sql';
 import { SqlSqlite } from '@leyyo/sql-sqlite';
@@ -85,12 +86,67 @@ describe('[6.1] the data-source module', () => {
       .transport('billing')
       .send('sql.opened', postgresOpened('billing', 'reports', 'pw-reports'));
     const page = (
-      await server.client().get<{
+      await server.client().post<{
         items: SourceConnection[];
         pagination: { limit: number; offset: number; total: number };
-      }>('/registry/sources/connections', { query: { service: 'billing', limit: 1 } })
+      }>('/registry/sources/connections/filter', { where: [{ name: 'service', op: 'eq', values: ['billing'] }] }, { query: { limit: 1 } })
     ).body;
     expect(page.pagination).toEqual({ limit: 1, offset: 0, total: 2 });
     expect(page.items.map((c) => `${c.area}.${c.name}`)).toEqual(['sql.main']);
+  });
+});
+
+describe('[6.2] the lists follow pag', () => {
+  interface Page {
+    items: SourceConnection[];
+    pagination: { total: number };
+  }
+
+  it('[6.2.1] GET takes only the paging; a search, filters and a sort go to POST .../filter', async () => {
+    const all = (
+      await server
+        .client()
+        .get<Page>('/registry/sources/connections', { query: { service: 'audit', limit: 100 } })
+    ).body;
+    // A filter in the query is no filter: every connection is listed.
+    expect(all.items.map((c) => c.service)).toContain('billing');
+    const found = (
+      await server.client().post<Page>('/registry/sources/connections/filter', {
+        query: 'AUD',
+        where: [
+          { name: 'area', op: 'in', values: ['sql', 'cache'] },
+          { name: 'isOpen', op: 'true' },
+        ],
+        orderBy: [{ name: 'name', direction: 'desc' }],
+      })
+    ).body;
+    expect(found.items.map((c) => `${c.service}.${c.name}`)).toEqual(['audit.main']);
+    const sorted = (
+      await server.client().post<Page>('/registry/sources/connections/filter', {
+        where: [{ name: 'service', op: 'eq', values: ['billing'] }],
+        orderBy: [{ name: 'name', direction: 'desc' }],
+      })
+    ).body;
+    expect(sorted.items.map((c) => c.name)).toEqual(['reports', 'main']);
+  });
+
+  it('[6.2.2] a field, an operator or values the list does not take are a 400', async () => {
+    const filter = (body: object): Promise<unknown> =>
+      server.client().post('/registry/sources/connections/filter', body);
+    await expect(
+      filter({ where: [{ name: 'fields.password', op: 'eq', values: ['x'] }] }),
+    ).rejects.toBeInstanceOf(BadRequestError);
+    await expect(
+      filter({ where: [{ name: 'service', op: 'matches', values: ['(a+)+$'] }] }),
+    ).rejects.toBeInstanceOf(BadRequestError);
+    await expect(
+      filter({ where: [{ name: 'isOpen', op: 'eq', values: ['yes'] }] }),
+    ).rejects.toBeInstanceOf(BadRequestError);
+    await expect(
+      filter({ where: [{ name: 'service', op: 'between', values: ['a'] }] }),
+    ).rejects.toBeInstanceOf(BadRequestError);
+    await expect(
+      filter({ orderBy: [{ name: 'service', direction: 'up' }] }),
+    ).rejects.toBeInstanceOf(BadRequestError);
   });
 });

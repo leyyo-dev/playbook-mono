@@ -11,23 +11,13 @@ import {
   Post,
   Status,
 } from '@leyyo/common-http';
+import { FilterInput } from '../list-filter.ts';
 import type {
   QueuedCommand,
   SchedulerJob,
   SchedulerRun,
   SchedulerService,
 } from './scheduler-registry.ts';
-
-/** The jobs of a service, or of every service. */
-export class JobsQuery {
-  @Field('text | undefined') service?: string;
-}
-
-/** The runs of a service or a job, newest first, a page at a time. */
-export class RunsQuery extends PageQuery {
-  @Field('text | undefined') service?: string;
-  @Field('text | undefined') job?: string;
-}
 
 /** Runs a job now. */
 export class TriggerJobInput {
@@ -115,14 +105,18 @@ export class AllJobsInput {
 
 /**
  * What the server learned of the schedulers, and the commands it queues for them (not under
- * `/leyyo/`, the application's own API). A command answers 202: it is queued on its channel
- * (`scheduler.trigger-job`, ...) and runs when a scheduler consumes it.
+ * `/leyyo/`, the application's own API); the commands of one job are in `SchedulerJobsApi`. A
+ * command answers 202: it is queued on its channel (`scheduler.trigger-job`, ...) and runs when a
+ * scheduler consumes it.
  *
  * Every command takes its target service as the field `service`, in the body like its other
  * fields (in the query of the one `DELETE`), and the queued command carries it: a scheduler of
  * another service skips it. Without it, a job command goes to the only known service that
  * declares the job and a run command to the service of the known run; when the server knows no
  * such service, the command reaches every service. `stop-all` and `start-all` require it.
+ *
+ * Lists follow the `pag` rule: `GET` takes only `limit` and `offset`; a search, filters and a sort
+ * go in the body of `POST .../filter?limit=&offset=` (`FilterInput`).
  */
 @HttpApi('/registry/scheduler')
 export class SchedulerRegistryApi {
@@ -132,73 +126,37 @@ export class SchedulerRegistryApi {
     return contract(undefined);
   }
 
-  /** The jobs of a service, or of every service. Not paged. */
+  /** The jobs of every service (`limit`, `offset`). */
   @Get('/jobs')
-  @Input(JobsQuery)
-  jobs(input: JobsQuery): Promise<HttpList<SchedulerJob>> {
+  @Input(PageQuery)
+  jobs(input: PageQuery): Promise<HttpList<SchedulerJob>> {
+    return contract(input);
+  }
+
+  /** The jobs that match a filter on `service`, `job` or `description` (`limit`, `offset`). */
+  @Post('/jobs/filter')
+  @Input(FilterInput)
+  @Status(200)
+  filterJobs(input: FilterInput): Promise<HttpList<SchedulerJob>> {
     return contract(input);
   }
 
   /** The runs, newest first (`limit`, `offset`). */
   @Get('/runs')
-  @Input(RunsQuery)
-  runs(input: RunsQuery): Promise<HttpList<SchedulerRun>> {
+  @Input(PageQuery)
+  runs(input: PageQuery): Promise<HttpList<SchedulerRun>> {
     return contract(input);
   }
 
-  /** Queues `scheduler.trigger-job`. */
-  @Post('/jobs/:job/trigger')
-  @Input(TriggerJobInput)
-  @Status(202)
-  trigger(input: TriggerJobInput): Promise<QueuedCommand> {
-    return contract(input);
-  }
-
-  /** Queues `scheduler.pause-job`. */
-  @Post('/jobs/:job/pause')
-  @Input(PauseJobInput)
-  @Status(202)
-  pause(input: PauseJobInput): Promise<QueuedCommand> {
-    return contract(input);
-  }
-
-  /** Queues `scheduler.resume-job`. */
-  @Post('/jobs/:job/resume')
-  @Input(ResumeJobInput)
-  @Status(202)
-  resume(input: ResumeJobInput): Promise<QueuedCommand> {
-    return contract(input);
-  }
-
-  /** Queues `scheduler.enable-job`. */
-  @Post('/jobs/:job/enable')
-  @Input(SwitchJobInput)
-  @Status(202)
-  enable(input: SwitchJobInput): Promise<QueuedCommand> {
-    return contract(input);
-  }
-
-  /** Queues `scheduler.disable-job`. */
-  @Post('/jobs/:job/disable')
-  @Input(SwitchJobInput)
-  @Status(202)
-  disable(input: SwitchJobInput): Promise<QueuedCommand> {
-    return contract(input);
-  }
-
-  /** Queues `scheduler.schedule-change`. */
-  @Post('/jobs/:job/changes')
-  @Input(ScheduleChangeInput)
-  @Status(202)
-  schedule(input: ScheduleChangeInput): Promise<QueuedCommand> {
-    return contract(input);
-  }
-
-  /** Queues `scheduler.unschedule-change`. */
-  @Delete('/jobs/:job/changes/:changeId')
-  @Input(UnscheduleChangeInput)
-  @Status(202)
-  unschedule(input: UnscheduleChangeInput): Promise<QueuedCommand> {
+  /**
+   * The runs that match a filter on `service`, `job`, `pod`, `status`, `trigger`, `lastEvent`,
+   * `triggeredBy`, `startedAt`, `finishedAt`, `durationMs` or `isDryRun`; newest first unless
+   * sorted (`limit`, `offset`).
+   */
+  @Post('/runs/filter')
+  @Input(FilterInput)
+  @Status(200)
+  filterRuns(input: FilterInput): Promise<HttpList<SchedulerRun>> {
     return contract(input);
   }
 
@@ -231,6 +189,69 @@ export class SchedulerRegistryApi {
   @Input(AllJobsInput)
   @Status(202)
   startAll(input: AllJobsInput): Promise<QueuedCommand> {
+    return contract(input);
+  }
+}
+
+/**
+ * The commands of one job (`/registry/scheduler/jobs/:job/...`), a child of `SchedulerRegistryApi`
+ * with the same target service rules; each answers 202 with the queued command.
+ */
+@HttpApi('/registry/scheduler/jobs')
+export class SchedulerJobsApi {
+  /** Queues `scheduler.trigger-job`. */
+  @Post('/:job/trigger')
+  @Input(TriggerJobInput)
+  @Status(202)
+  trigger(input: TriggerJobInput): Promise<QueuedCommand> {
+    return contract(input);
+  }
+
+  /** Queues `scheduler.pause-job`. */
+  @Post('/:job/pause')
+  @Input(PauseJobInput)
+  @Status(202)
+  pause(input: PauseJobInput): Promise<QueuedCommand> {
+    return contract(input);
+  }
+
+  /** Queues `scheduler.resume-job`. */
+  @Post('/:job/resume')
+  @Input(ResumeJobInput)
+  @Status(202)
+  resume(input: ResumeJobInput): Promise<QueuedCommand> {
+    return contract(input);
+  }
+
+  /** Queues `scheduler.enable-job`. */
+  @Post('/:job/enable')
+  @Input(SwitchJobInput)
+  @Status(202)
+  enable(input: SwitchJobInput): Promise<QueuedCommand> {
+    return contract(input);
+  }
+
+  /** Queues `scheduler.disable-job`. */
+  @Post('/:job/disable')
+  @Input(SwitchJobInput)
+  @Status(202)
+  disable(input: SwitchJobInput): Promise<QueuedCommand> {
+    return contract(input);
+  }
+
+  /** Queues `scheduler.schedule-change`. */
+  @Post('/:job/changes')
+  @Input(ScheduleChangeInput)
+  @Status(202)
+  schedule(input: ScheduleChangeInput): Promise<QueuedCommand> {
+    return contract(input);
+  }
+
+  /** Queues `scheduler.unschedule-change`. */
+  @Delete('/:job/changes/:changeId')
+  @Input(UnscheduleChangeInput)
+  @Status(202)
+  unschedule(input: UnscheduleChangeInput): Promise<QueuedCommand> {
     return contract(input);
   }
 }

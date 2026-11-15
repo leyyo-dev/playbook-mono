@@ -9,10 +9,12 @@ import {
   Path,
   PageQuery,
   Post,
+  Status,
   Throws,
 } from '@leyyo/common-http';
 import { Example, Summary, Tag } from '@leyyo/doc';
 import { IsCountry, IsCurrency, IsLocale } from '@leyyo/rule-format';
+import { FilterInput } from '../list-filter.ts';
 import {
   IsIban,
   IsPhoneNumber,
@@ -22,7 +24,7 @@ import {
   Min,
   MinLength,
 } from '@leyyo/rule-validator';
-import { NotFoundError } from '@leyyo/core';
+import { BadRequestError, NotFoundError } from '@leyyo/core';
 import type { OrderStatus } from '../order-status.ts';
 import { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
 
@@ -84,11 +86,20 @@ export class OrderIdDto {
   @Path() @Field('text') @IsUuid() orderId!: string;
 }
 
-/** The orders to list: `limit`, `offset` and the filters. */
+/** The orders to list: `limit` and `offset` only (`pag`); the filters go to `POST /orders/filter`. */
 @Fqn('leyyo.playbook.orders.OrderQuery')
 export class OrderQuery extends PageQuery {
-  @Field('leyyo.playbook.orders.OrderStatus | undefined') status?: OrderStatus;
-  @Field('text | undefined') @IsCountry() country?: string;
+  /** The language of the texts of the answer. */
+  @Header('Accept-Language') @Field('text | undefined') @IsLocale() language?: string;
+}
+
+/**
+ * The orders to find: `limit` and `offset` in the query; the search, the conditions and the sort
+ * in the body (`FilterInput`). The fields: `status`, `email`, `address.country`, `address.city`,
+ * `total` and `createdAt` (ISO 8601).
+ */
+@Fqn('leyyo.playbook.orders.OrderFilter')
+export class OrderFilter extends FilterInput {
   /** The language of the texts of the answer. */
   @Header('Accept-Language') @Field('text | undefined') @IsLocale() language?: string;
 }
@@ -103,6 +114,17 @@ export class OrdersApi {
   @Input(OrderQuery)
   @Output(HttpList.type(OrderDto))
   list(input: OrderQuery): Promise<HttpList<OrderDto>> {
+    return contract(input);
+  }
+
+  /** The orders of the caller's customer that match a filter, newest first unless sorted. */
+  @Post('/filter')
+  @Summary('Finds orders')
+  @Input(OrderFilter)
+  @Output(HttpList.type(OrderDto))
+  @Status(200)
+  @Throws(BadRequestError)
+  filter(input: OrderFilter): Promise<HttpList<OrderDto>> {
     return contract(input);
   }
 

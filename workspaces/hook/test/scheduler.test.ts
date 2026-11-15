@@ -124,13 +124,29 @@ describe('[7.1] the scheduler module', () => {
     const page = (
       await server
         .client()
-        .get<{ items: { job: string }[]; pagination: { total: number } }>(
-          '/registry/scheduler/runs',
-          { query: { job: 'InvoiceScheduler', limit: 10 } },
+        .post<{ items: { job: string }[]; pagination: { total: number } }>(
+          '/registry/scheduler/runs/filter',
+          { where: [{ name: 'job', op: 'eq', values: ['InvoiceScheduler'] }] },
+          { query: { limit: 10 } },
         )
     ).body;
     expect(page.pagination.total).toBe(1);
     expect(page.items[0]?.job).toBe('InvoiceScheduler');
+    // Without a filter: GET, with only the paging.
+    const all = (
+      await server
+        .client()
+        .get<{ items: unknown[]; pagination: unknown }>('/registry/scheduler/runs', {
+          query: { limit: 10 },
+        })
+    ).body;
+    expect(all.pagination).toEqual({ limit: 10, offset: 0, total: 1 });
+    const jobs = (
+      await server.client().post<{ items: { job: string }[] }>('/registry/scheduler/jobs/filter', {
+        where: [{ name: 'service', op: 'eq', values: [service()?.service] }],
+      })
+    ).body;
+    expect(jobs.items.map((j) => j.job)).toEqual(['InvoiceScheduler']);
   });
 
   it('[7.1.6] scheduler.drained marks the pod drained', async () => {

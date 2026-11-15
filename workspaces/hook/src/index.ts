@@ -9,6 +9,8 @@ export { HookAppSetup } from './app-setup.service.ts';
 export { HookBroker } from './hooks/hook-broker.service.ts';
 export { hookChannels } from './hooks/hook-channels.ts';
 export { HooksController } from './hooks/hooks.controller.ts';
+export { RegistryPruner } from './registry-pruner.service.ts';
+export { SchedulerJobsController } from './scheduler/scheduler-jobs.controller.ts';
 export { SchedulerRegistryController } from './scheduler/scheduler-registry.controller.ts';
 export { SourcesController } from './sources/sources.controller.ts';
 export { schedulerRegistry, sourceRegistry };

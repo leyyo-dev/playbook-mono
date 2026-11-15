@@ -1,4 +1,4 @@
-import { logger } from '@leyyo/core';
+import { config, logger } from '@leyyo/core';
 // Importing the package starts no scheduler: without a job and a timing provider
 // (`scheduler.isConfigured`) its host starts nothing.
 import {
@@ -16,6 +16,7 @@ import {
   type TriggerJobCommand,
   type UnscheduleChangeCommand,
 } from '@leyyo/scheduler';
+import { RegistryConfig } from '../config/registry.config.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
 
 /** The scheduler's event channels: `scheduler.{event}` in kebab-case. */
@@ -88,8 +89,27 @@ interface RunFilter {
   readonly job?: string | undefined;
 }
 
-/** The runs kept, newest last; older ones are dropped. */
-const MAX_RUNS = 1000;
+/** Where a pod is kept and when the server last heard of it (server time, ms). */
+interface PodSeen {
+  readonly service: string;
+  readonly seenAt: number;
+  /** When the server took its drain; cleared by a new announcement. */
+  readonly drainedAt?: number;
+}
+
+/** What the registry forgot since the start, by why. */
+interface SchedulerDropped {
+  /** Pods forgotten `REGISTRY_DRAINED_POD_TTL_MS` after their drain. */
+  readonly drainedPods: number;
+  /** Pods forgotten after `REGISTRY_SILENT_POD_TTL_MS` without an event. */
+  readonly silentPods: number;
+  /** Pods forgotten over `REGISTRY_MAX_PODS`. */
+  readonly cappedPods: number;
+  /** Services forgotten with their last pod. */
+  readonly services: number;
+  /** Runs dropped over `REGISTRY_MAX_RUNS`. */
+  readonly runs: number;
+}
 
 /** The service of a scheduler that does not know its name (its announcement has an empty one). */
 const UNKNOWN_SERVICE = 'unknown';
@@ -136,9 +156,17 @@ interface ServiceState {
  */
 class SchedulerRegistry {
   private readonly _services = new Map<string, ServiceState>();
-  private readonly _serviceOfPod = new Map<string, string>();
+  /** Every pod with its service; least recently heard of first. */
+  private readonly _pods = new Map<string, PodSeen>();
   private readonly _runs = new Map<string, SchedulerRun>();
   private _isRegistered = false;
+  private _dropped: SchedulerDropped = {
+    drainedPods: 0,
+    silentPods: 0,
+    cappedPods: 0,
+    services: 0,
+    runs: 0,
+  };
 
   /** Registers the scheduler's channels on the plumbing; once. */
   register(): void {
@@ -213,7 +241,7 @@ class SchedulerRegistry {
     }
     const at = textOf(data['at']);
     state.pods.set(pod, { pod, runIds: [], ...(at === undefined ? {} : { announcedAt: at }) });
-    this._serviceOfPod.set(pod, service);
+    this._hear(pod, service, 'undrained');
   }
 
   /** Takes `scheduler.beat`. */
@@ -222,13 +250,13 @@ class SchedulerRegistry {
       return;
     }
     const pod = data['pod'];
-    const service = textOf(data['service']) ?? this._serviceOfPod.get(pod) ?? UNKNOWN_SERVICE;
+    const service = this._serviceOf(data);
     const state = this._stateOf(service);
     const known = state.pods.get(pod);
     const at = textOf(data['at']);
     const runIds = Array.isArray(data['runIds']) ? data['runIds'].filter(isText) : [];
     state.pods.set(pod, { ...known, pod, runIds, ...(at === undefined ? {} : { lastBeatAt: at }) });
-    this._serviceOfPod.set(pod, service);
+    this._hear(pod, service, 'as-is');
   }
 
   /** Takes `scheduler.control-changed`. */
@@ -237,7 +265,8 @@ class SchedulerRegistry {
       return;
     }
     const service = this._serviceOf(data);
-    const known = this._stateOf(service).jobs.get(data['job']);
+    // Read without making the service: a change of an unknown service keeps nothing.
+    const known = this._services.get(service)?.jobs.get(data['job']);
     if (known === undefined) {
       return;
     }
@@ -255,13 +284,15 @@ class SchedulerRegistry {
       return;
     }
     const pod = data['pod'];
-    const state = this._stateOf(this._serviceOf(data));
+    const service = this._serviceOf(data);
+    const state = this._stateOf(service);
     const at = textOf(data['at']);
     state.pods.set(pod, {
       ...(state.pods.get(pod) ?? { pod }),
       runIds: [],
       ...(at === undefined ? {} : { drainedAt: at }),
     });
+    this._hear(pod, service, 'drained');
   }
 
   /** Takes `scheduler.started`, `progressed` and `finished`: the run as its record says. */
@@ -272,7 +303,7 @@ class SchedulerRegistry {
     }
     // A run record names its pod, not its service: the service is the one the pod announced.
     const pod = textOf(data['pod']) ?? '';
-    const service = this._serviceOfPod.get(pod) ?? UNKNOWN_SERVICE;
+    const service = this._pods.get(pod)?.service ?? UNKNOWN_SERVICE;
     const pick = (key: string): Record<string, unknown> =>
       data[key] === undefined ? {} : { [key]: data[key] };
     const run: SchedulerRun = {
@@ -295,21 +326,26 @@ class SchedulerRegistry {
     // Re-inserted, so the map keeps the newest last.
     this._runs.delete(run.runId);
     this._runs.set(run.runId, run);
-    if (this._runs.size > MAX_RUNS) {
+    const maxRuns = Math.max(1, this._limits().maxRuns);
+    while (this._runs.size > maxRuns) {
       const oldest = this._runs.keys().next().value;
-      if (oldest !== undefined) {
-        this._runs.delete(oldest);
+      if (oldest === undefined) {
+        break;
       }
+      this._runs.delete(oldest);
+      this._count({ runs: 1 });
     }
   }
 
-  /** Every service with its pods and jobs. */
+  /** Every service with its pods and jobs; what aged out is forgotten first. */
   services(): readonly SchedulerService[] {
+    this.prune();
     return [...this._services.keys()].sort().map((s) => this._serviceView(s));
   }
 
-  /** The jobs of a service, or of every service. */
+  /** The jobs of a service, or of every service; what aged out is forgotten first. */
   jobs(service?: string): readonly SchedulerJob[] {
+    this.prune();
     const services = service === undefined ? [...this._services.keys()] : [service];
     return services.flatMap((s) => [...(this._services.get(s)?.jobs.values() ?? [])]);
   }
@@ -386,11 +422,109 @@ class SchedulerRegistry {
     return this._queue(SCHEDULER_COMMAND_CHANNELS.startAll, command);
   }
 
-  /** Forgets every service and run. Only for tests. */
+  /**
+   * Forgets the pods that aged out: a drained pod `REGISTRY_DRAINED_POD_TTL_MS` after its drain,
+   * any pod not heard of for `REGISTRY_SILENT_POD_TTL_MS`; a service is forgotten with its last
+   * pod (a new announcement declares it again). Logged and counted (`dropped`). The pruner calls
+   * it on a timer; the reads call it too.
+   */
+  prune(): void {
+    const { drainedPodTtlMs, silentPodTtlMs } = this._limits();
+    const now = Date.now();
+    let drained = 0;
+    let silent = 0;
+    for (const [pod, seen] of this._pods) {
+      if (seen.drainedAt !== undefined && now - seen.drainedAt >= Math.max(1, drainedPodTtlMs)) {
+        this._forgetPod(pod, seen);
+        drained += 1;
+      } else if (now - seen.seenAt >= Math.max(1, silentPodTtlMs)) {
+        this._forgetPod(pod, seen);
+        silent += 1;
+      }
+    }
+    const services = this._forgetEmptyServices();
+    if (drained + silent + services.length > 0) {
+      this._count({ drainedPods: drained, silentPods: silent, services: services.length });
+      log.info('scheduler pods forgotten', { drained, silent, services });
+    }
+  }
+
+  /** What was forgotten since the start. */
+  get dropped(): SchedulerDropped {
+    return this._dropped;
+  }
+
+  /** Forgets every service, pod and run, and the counts. Only for tests. */
   $testReset(): void {
     this._services.clear();
-    this._serviceOfPod.clear();
+    this._pods.clear();
     this._runs.clear();
+    this._dropped = { drainedPods: 0, silentPods: 0, cappedPods: 0, services: 0, runs: 0 };
+  }
+
+  /**
+   * Notes that the server heard of a pod now, puts it last and forgets the least recently heard
+   * of over `REGISTRY_MAX_PODS`. `drained` starts its drain time, `undrained` clears it.
+   */
+  private _hear(pod: string, service: string, drain: 'drained' | 'undrained' | 'as-is'): void {
+    const now = Date.now();
+    const known = this._pods.get(pod);
+    if (known !== undefined && known.service !== service) {
+      // The pod now names another service: it is listed only there.
+      this._services.get(known.service)?.pods.delete(pod);
+    }
+    const drainedAt =
+      drain === 'drained' ? now : drain === 'undrained' ? undefined : known?.drainedAt;
+    this._pods.delete(pod);
+    this._pods.set(pod, {
+      service,
+      seenAt: now,
+      ...(drainedAt === undefined ? {} : { drainedAt }),
+    });
+    const excess = this._pods.size - Math.max(1, this._limits().maxPods);
+    if (excess <= 0) {
+      return;
+    }
+    const capped = [...this._pods].slice(0, excess);
+    for (const [name, seen] of capped) {
+      this._forgetPod(name, seen);
+    }
+    const services = this._forgetEmptyServices();
+    this._count({ cappedPods: capped.length, services: services.length });
+    log.warn('scheduler pods forgotten over REGISTRY_MAX_PODS', {
+      dropped: capped.length,
+      services,
+      maxPods: this._limits().maxPods,
+    });
+  }
+
+  private _forgetPod(pod: string, seen: PodSeen): void {
+    this._pods.delete(pod);
+    this._services.get(seen.service)?.pods.delete(pod);
+  }
+
+  /** Forgets the services left without a pod; gives their names. */
+  private _forgetEmptyServices(): string[] {
+    const empty = [...this._services].filter(([, s]) => s.pods.size === 0).map(([name]) => name);
+    for (const name of empty) {
+      this._services.delete(name);
+    }
+    return empty;
+  }
+
+  private _count(add: Partial<SchedulerDropped>): void {
+    const d = this._dropped;
+    this._dropped = {
+      drainedPods: d.drainedPods + (add.drainedPods ?? 0),
+      silentPods: d.silentPods + (add.silentPods ?? 0),
+      cappedPods: d.cappedPods + (add.cappedPods ?? 0),
+      services: d.services + (add.services ?? 0),
+      runs: d.runs + (add.runs ?? 0),
+    };
+  }
+
+  private _limits(): RegistryConfig {
+    return config.get(RegistryConfig);
   }
 
   private async _queue(channel: string, command: SchedulerCommandTarget): Promise<QueuedCommand> {
@@ -431,7 +565,7 @@ class SchedulerRegistry {
   private _serviceOf(data: Record<string, unknown>): string {
     return (
       textOf(data['service']) ??
-      this._serviceOfPod.get(textOf(data['pod']) ?? '') ??
+      this._pods.get(textOf(data['pod']) ?? '')?.service ??
       UNKNOWN_SERVICE
     );
   }

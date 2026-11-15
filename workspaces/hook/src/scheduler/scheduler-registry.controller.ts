@@ -1,7 +1,8 @@
 import { Fqn } from '@leyyo/core';
-import { HttpList } from '@leyyo/common-http';
+import { HttpList, type PageQuery } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
 import { HookAuth } from '../hooks/hook-auth.ts';
+import { listFilter, type FilterFields, type FilterInput } from '../list-filter.ts';
 import {
   schedulerRegistry,
   type QueuedCommand,
@@ -14,21 +15,35 @@ import {
   type AllJobsInput,
   type CancelRunInput,
   type ClearRunInput,
-  type JobsQuery,
-  type PauseJobInput,
-  type ResumeJobInput,
-  type RunsQuery,
-  type ScheduleChangeInput,
-  type SwitchJobInput,
-  type TriggerJobInput,
-  type UnscheduleChangeInput,
 } from './scheduler-registry.api.ts';
 
+/** The fields `POST /registry/scheduler/jobs/filter` filters and sorts by. */
+const JOB_FIELDS: FilterFields<SchedulerJob> = {
+  service: { type: 'text', of: (j) => j.service },
+  job: { type: 'text', of: (j) => j.job },
+  description: { type: 'text', of: (j) => j.description },
+};
+
+/** The fields `POST /registry/scheduler/runs/filter` filters and sorts by. */
+const RUN_FIELDS: FilterFields<SchedulerRun> = {
+  service: { type: 'text', of: (r) => r.service },
+  job: { type: 'text', of: (r) => r.job },
+  pod: { type: 'text', of: (r) => r.pod },
+  status: { type: 'text', of: (r) => r.status },
+  trigger: { type: 'text', of: (r) => r.trigger },
+  lastEvent: { type: 'text', of: (r) => r.lastEvent },
+  triggeredBy: { type: 'text', of: (r) => r.triggeredBy },
+  startedAt: { type: 'text', of: (r) => r.startedAt },
+  finishedAt: { type: 'text', of: (r) => r.finishedAt },
+  durationMs: { type: 'number', of: (r) => r.durationMs },
+  isDryRun: { type: 'boolean', of: (r) => r.isDryRun },
+};
+
 /** `{ key: value }` when the value is given, else nothing: for the optional fields of a command. */
-const given = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> =>
+export const given = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> =>
   (value === undefined ? {} : { [key]: value }) as Partial<Record<K, V>>;
 
-/** Serves `SchedulerRegistryApi` from the scheduler module. */
+/** Serves `SchedulerRegistryApi` from the scheduler module; a filter is checked by `listFilter`. */
 @Fqn('leyyo.playbook.hook.scheduler.SchedulerRegistryController')
 @Controller()
 @HookAuth()
@@ -43,110 +58,33 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
   /**
    *
    */
-  override jobs(input: JobsQuery): Promise<HttpList<SchedulerJob>> {
-    return Promise.resolve(HttpList.of(schedulerRegistry.jobs(input.service)));
+  override jobs(input: PageQuery): Promise<HttpList<SchedulerJob>> {
+    return Promise.resolve(listFilter.page(schedulerRegistry.jobs(), input));
   }
 
   /**
    *
    */
-  override runs(input: RunsQuery): Promise<HttpList<SchedulerRun>> {
-    const all = schedulerRegistry.runs({ service: input.service, job: input.job });
-    const items = all.slice(input.offset, input.offset + input.limit);
-    return Promise.resolve(
-      HttpList.of(items, { limit: input.limit, offset: input.offset, total: all.length }),
+  override filterJobs(input: FilterInput): Promise<HttpList<SchedulerJob>> {
+    return Promise.try(() =>
+      listFilter.page(listFilter.apply(schedulerRegistry.jobs(), input, JOB_FIELDS), input),
     );
   }
 
   /**
    *
    */
-  override trigger(input: TriggerJobInput): Promise<QueuedCommand> {
-    return schedulerRegistry.trigger({
-      job: input.job,
-      ...given('service', input.service),
-      ...given('payload', input.payload),
-      ...(input.isDryRun === true ? { isDryRun: true } : {}),
-      ...given('by', input.by),
-    });
+  override runs(input: PageQuery): Promise<HttpList<SchedulerRun>> {
+    return Promise.resolve(listFilter.page(schedulerRegistry.runs(), input));
   }
 
   /**
    *
    */
-  override pause(input: PauseJobInput): Promise<QueuedCommand> {
-    return schedulerRegistry.pause({
-      job: input.job,
-      ...given('service', input.service),
-      reason: input.reason,
-      ...given('from', input.from),
-      ...given('until', input.until),
-      ...given('by', input.by),
-    });
-  }
-
-  /**
-   *
-   */
-  override resume(input: ResumeJobInput): Promise<QueuedCommand> {
-    return schedulerRegistry.resume({
-      job: input.job,
-      ...given('service', input.service),
-      ...given('by', input.by),
-    });
-  }
-
-  /**
-   *
-   */
-  override enable(input: SwitchJobInput): Promise<QueuedCommand> {
-    return schedulerRegistry.enable({
-      job: input.job,
-      ...given('service', input.service),
-      ...given('reason', input.reason),
-      ...given('by', input.by),
-    });
-  }
-
-  /**
-   *
-   */
-  override disable(input: SwitchJobInput): Promise<QueuedCommand> {
-    return schedulerRegistry.disable({
-      job: input.job,
-      ...given('service', input.service),
-      ...given('reason', input.reason),
-      ...given('by', input.by),
-    });
-  }
-
-  /**
-   *
-   */
-  override schedule(input: ScheduleChangeInput): Promise<QueuedCommand> {
-    return schedulerRegistry.schedule({
-      job: input.job,
-      ...given('service', input.service),
-      change: {
-        id: input.id,
-        // The scheduler checks the action; anything else is dropped there.
-        action: input.action as 'activate' | 'deactivate',
-        at: input.at,
-        ...given('reason', input.reason),
-        ...given('by', input.by),
-      },
-    });
-  }
-
-  /**
-   *
-   */
-  override unschedule(input: UnscheduleChangeInput): Promise<QueuedCommand> {
-    return schedulerRegistry.unschedule({
-      job: input.job,
-      changeId: input.changeId,
-      ...given('service', input.service),
-    });
+  override filterRuns(input: FilterInput): Promise<HttpList<SchedulerRun>> {
+    return Promise.try(() =>
+      listFilter.page(listFilter.apply(schedulerRegistry.runs(), input, RUN_FIELDS), input),
+    );
   }
 
   /**
