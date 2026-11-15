@@ -55,7 +55,10 @@ export interface SchedulerService {
   readonly jobs: readonly SchedulerJob[];
 }
 
-/** A run as its events told it; times are ISO 8601 as they came. */
+/**
+ * A run as its events told it; times are ISO 8601 as they came.
+ * @see ISO 8601
+ */
 export interface SchedulerRun {
   readonly service: string;
   readonly runId: string;

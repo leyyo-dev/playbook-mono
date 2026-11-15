@@ -1,0 +1,80 @@
+import { afterEach, beforeEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { generateKeyPairSync } from 'node:crypto';
+import { config, hubSigning } from '@leyyo/core';
+import { testMatch, testTool } from '@leyyo/core/testing';
+import { hookChannels } from '../src/index.ts';
+import type { HookSender } from '../src/hooks/hook-channels.ts';
+import { HookReportRefusedError } from '../src/hooks/errors/hook-report-refused.error.ts';
+
+const SENDER: HookSender = { transport: 'http' };
+const REPORT = 'r'.repeat(40);
+const pair = generateKeyPairSync('ed25519');
+const PRIVATE = pair.privateKey.export({ type: 'pkcs8', format: 'pem' });
+const PUBLIC = pair.publicKey.export({ type: 'spki', format: 'pem' });
+
+beforeEach(() => {
+  config.load({
+    sources: [
+      testTool.source({ IS_LOCAL: 'true', HUB_SIGNING_KEY: PRIVATE, HUB_REPORT_KEY: REPORT }),
+    ],
+  });
+});
+
+afterEach(() => {
+  hookChannels.$testReset();
+  hubSigning.$testReset();
+  config.$testReset();
+});
+
+describe('[13.1] signing on the hook server', () => {
+  test('[13.1.1] a command is written signed with the Ed25519 key; its public key alone opens it', async () => {
+    const written: unknown[] = [];
+    const remove = hookChannels.addWriter((_channel, data) => {
+      written.push(data);
+      return Promise.resolve();
+    });
+    try {
+      await hookChannels.write('demo.signed-command', { version: 1, on: ['a'] });
+    } finally {
+      remove();
+    }
+    const polled = hookChannels.poll('demo.signed-command', { mode: 'broadcast' });
+    const [item] = polled.items;
+    testMatch.same(written, [item]);
+    testMatch.like(hubSigning.open('demo.signed-command', item, { current: PUBLIC }), {
+      ok: true,
+      isSigned: true,
+      data: { version: 1, on: ['a'] },
+    });
+  });
+
+  test('[13.1.2] an event not signed with HUB_REPORT_KEY is refused; a signed one reaches the handlers without its signature', async () => {
+    const taken: unknown[] = [];
+    hookChannels.onEvent('demo.reported', (data) => {
+      taken.push(data);
+    });
+    const refused = hookChannels.take('demo.reported', { n: 1 }, SENDER);
+    await assert.rejects(refused, HookReportRefusedError);
+    await assert.rejects(refused, testMatch.error({ params: { reason: 'unsigned' } }));
+    await hookChannels.take(
+      'demo.reported',
+      hubSigning.signReport('demo.reported', { n: 2 }),
+      SENDER,
+    );
+    testMatch.same(taken, [{ n: 2 }]);
+  });
+
+  test('[13.1.3] the answer of a request is signed when it is an object', async () => {
+    hookChannels.onRequest('demo.state', () => ({ version: 3 }));
+    const answer = await hookChannels.answer(
+      'demo.state',
+      hubSigning.signReport('demo.state', {}),
+      SENDER,
+    );
+    testMatch.like(hubSigning.open('demo.state', answer, { current: PUBLIC }), {
+      ok: true,
+      data: { version: 3 },
+    });
+  });
+});

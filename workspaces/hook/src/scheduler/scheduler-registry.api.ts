@@ -29,7 +29,10 @@ export class TriggerJobInput {
   @Body() @Field('text | undefined') service?: string;
 }
 
-/** Pauses a job, from a time until a time (ISO 8601), or at once until resumed. */
+/**
+ * Pauses a job, from a time until a time (ISO 8601), or at once until resumed.
+ * @see ISO 8601
+ */
 export class PauseJobInput {
   @Path() @Field('text') job!: string;
   @Body() @Field('text') reason!: string;
@@ -63,7 +66,10 @@ export class ScheduleChangeInput {
   @Body() @Field('text') id!: string;
   /** `activate` or `deactivate`; the scheduler checks it. */
   @Body() @Field('text') action!: string;
-  /** ISO 8601. */
+  /**
+   * ISO 8601.
+   * @see ISO 8601
+   */
   @Body() @Field('text') at!: string;
   @Body() @Field('text | undefined') reason?: string;
   @Body() @Field('text | undefined') by?: string;

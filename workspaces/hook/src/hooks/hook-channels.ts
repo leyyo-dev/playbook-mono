@@ -1,4 +1,11 @@
-import { BadRequestError, config, DeveloperError, logger } from '@leyyo/core';
+import {
+  BadRequestError,
+  config,
+  DeveloperError,
+  HubConfig,
+  hubSigning,
+  logger,
+} from '@leyyo/core';
 import { HookConfig } from '../config/hook.config.ts';
 import {
   ChannelLog,
@@ -8,6 +15,7 @@ import {
 } from './channel-log.ts';
 import { HookChannelInvalidError } from './errors/hook-channel-invalid.error.ts';
 import { HookChannelUnknownError } from './errors/hook-channel-unknown.error.ts';
+import { HookReportRefusedError } from './errors/hook-report-refused.error.ts';
 import type { HookPollResponse } from '@leyyo/http';
 import { HOOK_CHANNEL_PATTERN, type HookPollMode } from './hook-wire.ts';
 
@@ -43,6 +51,9 @@ const MODES: readonly string[] = ['shared', 'broadcast'] satisfies readonly Hook
  * same for every transport and every area: it keeps what is written to each channel, hands the
  * events to the handlers the area modules registered, answers requests through them and serves
  * the polls. It knows no area; a module plugs in with `onEvent`, `onRequest` and `write`.
+ * As the central application it signs what it sends down (`hubSigning.sign` with
+ * `HUB_SIGNING_KEY`, an Ed25519 private key, section 6.12) and checks what services send up
+ * (`hubSigning.openReport` with `HUB_REPORT_KEY`); without the keys both go as they come.
  */
 class HookChannels {
   private readonly _events = new Map<string, HookEventHandler[]>();
@@ -113,22 +124,26 @@ class HookChannels {
 
   /**
    * Takes an event: keeps it on its channel (so it can be polled) and hands it to the channel's
-   * handlers, in order. A channel without handlers is kept all the same, as a relay channel
-   * between services: at most `HOOK_MAX_RELAY_CHANNELS` of them, the least recently written one
-   * dropped first.
-   * @throws {HookChannelInvalidError} for a malformed channel; what a handler throws.
+   * handlers, in order, without its signature. A channel without handlers is kept all the same,
+   * as a relay channel between services: at most `HOOK_MAX_RELAY_CHANNELS` of them, the least
+   * recently written one dropped first.
+   * @throws {HookChannelInvalidError} for a malformed channel; {HookReportRefusedError} for an
+   * event not signed with `HUB_REPORT_KEY` while it is set; what a handler throws.
    */
   async take(channel: string, data: unknown, sender: HookSender): Promise<void> {
     this.check(channel);
+    const opened = this._opened(channel, data);
     this._log.append(channel, data, this._limits(), !this._events.has(channel));
     for (const handler of this._events.get(channel) ?? []) {
-      await handler(data, sender);
+      await handler(opened, sender);
     }
   }
 
   /**
-   * Answers a request through the channel's handler.
-   * @throws {HookChannelInvalidError}, {HookChannelUnknownError}; what the handler throws.
+   * Answers a request through the channel's handler; an answer that is an object is signed,
+   * as a service checks the answers of its resync like the commands.
+   * @throws {HookChannelInvalidError}, {HookChannelUnknownError}, {HookReportRefusedError}; what
+   * the handler throws.
    */
   async answer(channel: string, data: unknown, sender: HookSender): Promise<unknown> {
     this.check(channel);
@@ -136,20 +151,24 @@ class HookChannels {
     if (handler === undefined) {
       throw new HookChannelUnknownError(channel);
     }
-    return await handler(data, sender);
+    const answer: unknown = await handler(this._opened(channel, data), sender);
+    return this._isRecord(answer) ? this._signed(channel, answer) : answer;
   }
 
   /**
    * Writes an item for the other side (a command): kept for the polls and given to every writer
-   * (the broker). A writer that fails is logged; the item stays for the polls.
+   * (the broker), signed with `HUB_SIGNING_KEY` when it is set. A writer that fails is logged;
+   * the item stays for the polls. A service drops a command signed longer ago than
+   * `HUB_SIGNATURE_MAX_AGE_MS`, so a pod polling late never applies an old one.
    * @throws {HookChannelInvalidError} for a malformed channel.
    */
   async write(channel: string, data: object): Promise<void> {
     this.check(channel);
-    this._log.append(channel, data, this._limits());
+    const signed = this._signed(channel, data);
+    this._log.append(channel, signed, this._limits());
     for (const writer of this._writers) {
       try {
-        await writer(channel, data);
+        await writer(channel, signed);
       } catch (e) {
         log.warn('a hook writer failed', { channel, cause: e });
       }
@@ -199,6 +218,33 @@ class HookChannels {
   /** Forgets the items of every channel; the handlers stay. Only for tests. */
   $testReset(): void {
     this._log.$testReset();
+  }
+
+  /** `data` signed for `channel` with `HUB_SIGNING_KEY`; as it is without the key. */
+  private _signed(channel: string, data: object): object {
+    const key = config.isLoaded ? config.get(HubConfig).signingKey : undefined;
+    return key === undefined || key === '' ? data : hubSigning.sign(channel, data);
+  }
+
+  /**
+   * What a service sent up, without its signature, when it holds (or no `HUB_REPORT_KEY` is set).
+   * @throws {HookReportRefusedError}
+   */
+  private _opened(channel: string, data: unknown): unknown {
+    const opened = hubSigning.openReport(channel, data);
+    if (!opened.ok) {
+      throw new HookReportRefusedError(channel, opened.reason);
+    }
+    return opened.data;
+  }
+
+  /** Whether an answer is a plain object, which a signature can be added to. */
+  private _isRecord(value: unknown): value is object {
+    if (typeof value !== 'object' || value === null) {
+      return false;
+    }
+    const proto: unknown = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
   }
 
   private _limits(): ChannelLogLimits {

@@ -33,7 +33,10 @@ import { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error
 export class AddressDto {
   @Field('text') @MaxLength(60) street!: string;
   @Example('Istanbul') @Example('Ankara') @Field('text') city!: string;
-  /** Two letters of ISO 3166-1. */
+  /**
+   * Two letters of ISO 3166-1.
+   * @see ISO 3166-1
+   */
   @Field('text') @IsCountry() country!: string;
   @Field('text | undefined') @MinLength(5) @MaxLength(5) zip?: string;
 }
@@ -97,6 +100,7 @@ export class OrderQuery extends PageQuery {
  * The orders to find: `limit` and `offset` in the query; the search, the conditions and the sort
  * in the body (`HttpFilterRequest`). The fields: `status`, `email`, `address.country`, `address.city`,
  * `total` and `createdAt` (ISO 8601).
+ * @see ISO 8601
  */
 @Fqn('leyyo.playbook.orders.OrderFilter')
 export class OrderFilter extends HttpFilterRequest {

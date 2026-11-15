@@ -6,6 +6,7 @@
   },
   "leyyo.playbook.hook.error": {
     "HookChannelInvalidError": "{{channel}} is not a hook channel ({area}.{event} in kebab-case)",
-    "HookChannelUnknownError": "no handler answers the requests of {{channel}}"
+    "HookChannelUnknownError": "no handler answers the requests of {{channel}}",
+    "HookReportRefusedError": "the hook message on {{channel}} is refused: {{reason}}"
   }
 }

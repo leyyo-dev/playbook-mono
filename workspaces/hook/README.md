@@ -200,6 +200,25 @@ Both are secrets. With neither set, **every route is open only on a developer ma
 a route reached without a start answers 401. Every route of the application is checked, the
 registry API too (it shows digests and queues commands).
 
+## Signed messages
+
+The server is the central application of the hub (leyyo/common-mono `docs/hooks.md`, section
+6.12). With `HUB_SIGNING_KEY` set, every command it writes and every object it answers a request
+with is signed (`hubSigning.sign`); with `HUB_REPORT_KEY` set, an event or a request a service
+sent without a valid report signature is refused (`HookReportRefusedError`, 401).
+
+`HUB_SIGNING_KEY` is the private key of an Ed25519 pair, and only this server holds it; the
+services get its public key as `HUB_VERIFY_KEY`, which can check a command but never sign one:
+
+```bash
+openssl genpkey -algorithm ed25519 -out hub.pem   # HUB_SIGNING_KEY of the server (secret)
+openssl pkey -in hub.pem -pubout                  # HUB_VERIFY_KEY of every service
+openssl rand -base64 48                           # HUB_REPORT_KEY of the server and the services
+```
+
+A service drops a command signed longer ago than `HUB_SIGNATURE_MAX_AGE_MS` (5 minutes), so a pod
+that polls late never applies an old one.
+
 ## The broker side
 
 With `HOOK_BROKER_DRIVER=nats` or `rabbitmq` the server also works over a broker, through the two
@@ -214,29 +233,31 @@ catalog).
 
 ## Environment
 
-| Key                                 | Default         | What it is                                     |
-| ----------------------------------- | --------------- | ---------------------------------------------- |
-| `PRJ_CONTEXT_PATH`                  | `playbook-hook` | the prefix of every route                      |
-| `PRJ_SUB_DOMAIN`                    |                 | the subdomain, when it has one                 |
-| `PRJ_HOST`                          | `0.0.0.0`       | the address it listens on                      |
-| `PRJ_PORT`                          | `7250`          | the port it listens on                         |
-| `IS_LOCAL`                          | `false`         | a developer machine: the routes may run open   |
-| `HOOK_TOKENS`                       |                 | bearer tokens (secret)                         |
-| `HOOK_API_KEYS`                     |                 | API keys (secret)                              |
-| `HOOK_RETENTION`                    | `1000`          | items kept per channel                         |
-| `HOOK_MAX_POLL_ITEMS`               | `100`           | items given per poll                           |
-| `HOOK_MAX_RELAY_CHANNELS`           | `100`           | channels kept that no module handles           |
-| `HOOK_MAX_GROUPS`                   | `1000`          | shared-poll groups kept per channel            |
-| `HOOK_GROUP_IDLE_MS`                | `3600000`       | a group not polled this long is dropped        |
-| `REGISTRY_DRAINED_POD_TTL_MS`       | `600000`        | a drained pod is forgotten after this          |
-| `REGISTRY_SILENT_POD_TTL_MS`        | `900000`        | a pod not heard of this long is forgotten      |
-| `REGISTRY_MAX_PODS`                 | `10000`         | scheduler pods kept over every service         |
-| `REGISTRY_MAX_RUNS`                 | `1000`          | scheduler runs kept                            |
-| `REGISTRY_CLOSED_CONNECTION_TTL_MS` | `3600000`       | a closed connection is forgotten after this    |
-| `REGISTRY_MAX_CONNECTIONS`          | `10000`         | connections kept                               |
-| `REGISTRY_PRUNE_INTERVAL_MS`        | `60000`         | how often the pruner runs                      |
-| `HOOK_BROKER_DRIVER`                | `none`          | `none`, `nats` or `rabbitmq`                   |
-| `HOOK_BROKER_GROUP`                 | `playbook-hook` | the first part of the server's consumer groups |
+| Key                                 | Default         | What it is                                                  |
+| ----------------------------------- | --------------- | ----------------------------------------------------------- |
+| `PRJ_CONTEXT_PATH`                  | `playbook-hook` | the prefix of every route                                   |
+| `PRJ_SUB_DOMAIN`                    |                 | the subdomain, when it has one                              |
+| `PRJ_HOST`                          | `0.0.0.0`       | the address it listens on                                   |
+| `PRJ_PORT`                          | `7250`          | the port it listens on                                      |
+| `IS_LOCAL`                          | `false`         | a developer machine: the routes may run open                |
+| `HOOK_TOKENS`                       |                 | bearer tokens (secret)                                      |
+| `HOOK_API_KEYS`                     |                 | API keys (secret)                                           |
+| `HUB_SIGNING_KEY`                   |                 | Ed25519 private key (PEM) commands are signed with (secret) |
+| `HUB_REPORT_KEY`                    |                 | HMAC key what services send up is checked with (secret)     |
+| `HOOK_RETENTION`                    | `1000`          | items kept per channel                                      |
+| `HOOK_MAX_POLL_ITEMS`               | `100`           | items given per poll                                        |
+| `HOOK_MAX_RELAY_CHANNELS`           | `100`           | channels kept that no module handles                        |
+| `HOOK_MAX_GROUPS`                   | `1000`          | shared-poll groups kept per channel                         |
+| `HOOK_GROUP_IDLE_MS`                | `3600000`       | a group not polled this long is dropped                     |
+| `REGISTRY_DRAINED_POD_TTL_MS`       | `600000`        | a drained pod is forgotten after this                       |
+| `REGISTRY_SILENT_POD_TTL_MS`        | `900000`        | a pod not heard of this long is forgotten                   |
+| `REGISTRY_MAX_PODS`                 | `10000`         | scheduler pods kept over every service                      |
+| `REGISTRY_MAX_RUNS`                 | `1000`          | scheduler runs kept                                         |
+| `REGISTRY_CLOSED_CONNECTION_TTL_MS` | `3600000`       | a closed connection is forgotten after this                 |
+| `REGISTRY_MAX_CONNECTIONS`          | `10000`         | connections kept                                            |
+| `REGISTRY_PRUNE_INTERVAL_MS`        | `60000`         | how often the pruner runs                                   |
+| `HOOK_BROKER_DRIVER`                | `none`          | `none`, `nats` or `rabbitmq`                                |
+| `HOOK_BROKER_GROUP`                 | `playbook-hook` | the first part of the server's consumer groups              |
 
 Plus the keys of `@leyyo/app-infra` (`INFRA_*`), of the log (`LOG_*`) and of `CommonConfig`
 (`NODE_ENV`, ...); `leyyo config -w hook` lists them all.
