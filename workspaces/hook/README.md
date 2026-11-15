@@ -123,22 +123,22 @@ error, which the HTTP client revives as its class; a channel no module answers i
 
 The application's own API, not under `/leyyo/`:
 
-| Route                                                                           | What it does                                                           |
-| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `GET /registry/sources/connections?limit=&offset=`                              | the connections by service, pod, area and name                         |
-| `POST /registry/sources/connections/filter?limit=&offset=` (`FilterInput`)      | the connections that match a filter                                    |
-| `GET /registry/sources/secrets`                                                 | every secret digest with its users; `isShared` across services         |
-| `GET /registry/scheduler/services`                                              | the services: version, pods (last beat, drained), jobs                 |
-| `GET /registry/scheduler/jobs?limit=&offset=`                                   | the jobs with their control (pause, switch, stop)                      |
-| `POST /registry/scheduler/jobs/filter?limit=&offset=` (`FilterInput`)           | the jobs that match a filter                                           |
-| `GET /registry/scheduler/runs?limit=&offset=`                                   | the runs, newest first                                                 |
-| `POST /registry/scheduler/runs/filter?limit=&offset=` (`FilterInput`)           | the runs that match a filter                                           |
-| `POST /registry/scheduler/jobs/:job/trigger` (`payload?`, `isDryRun?`, `by?`)   | queues `scheduler.trigger-job` (202 `{ channel, service?, queuedAt }`) |
-| `POST /registry/scheduler/jobs/:job/pause` (`reason`, `from?`, `until?`, `by?`) | queues `scheduler.pause-job`                                           |
-| `POST /registry/scheduler/jobs/:job/resume`, `/enable`, `/disable`              | queue `scheduler.resume-job`, `enable-job`, `disable-job`              |
-| `POST /registry/scheduler/jobs/:job/changes`, `DELETE .../changes/:changeId`    | queue `scheduler.schedule-change`, `unschedule-change`                 |
-| `POST /registry/scheduler/runs/:runId/cancel`, `/clear`                         | queue `scheduler.cancel-run`, `clear-run`                              |
-| `POST /registry/scheduler/stop-all`, `/start-all` (`service`, `reason?`, `by?`) | queue `scheduler.stop-all`, `start-all` for one service                |
+| Route                                                                            | What it does                                                           |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `GET /registry/sources/connections?limit=&offset=`                               | the connections by service, pod, area and name                         |
+| `POST /registry/sources/connections/filter?limit=&offset=` (`HttpFilterRequest`) | the connections that match a filter                                    |
+| `GET /registry/sources/secrets`                                                  | every secret digest with its users; `isShared` across services         |
+| `GET /registry/scheduler/services`                                               | the services: version, pods (last beat, drained), jobs                 |
+| `GET /registry/scheduler/jobs?limit=&offset=`                                    | the jobs with their control (pause, switch, stop)                      |
+| `POST /registry/scheduler/jobs/filter?limit=&offset=` (`HttpFilterRequest`)      | the jobs that match a filter                                           |
+| `GET /registry/scheduler/runs?limit=&offset=`                                    | the runs, newest first                                                 |
+| `POST /registry/scheduler/runs/filter?limit=&offset=` (`HttpFilterRequest`)      | the runs that match a filter                                           |
+| `POST /registry/scheduler/jobs/:job/trigger` (`payload?`, `isDryRun?`, `by?`)    | queues `scheduler.trigger-job` (202 `{ channel, service?, queuedAt }`) |
+| `POST /registry/scheduler/jobs/:job/pause` (`reason`, `from?`, `until?`, `by?`)  | queues `scheduler.pause-job`                                           |
+| `POST /registry/scheduler/jobs/:job/resume`, `/enable`, `/disable`               | queue `scheduler.resume-job`, `enable-job`, `disable-job`              |
+| `POST /registry/scheduler/jobs/:job/changes`, `DELETE .../changes/:changeId`     | queue `scheduler.schedule-change`, `unschedule-change`                 |
+| `POST /registry/scheduler/runs/:runId/cancel`, `/clear`                          | queue `scheduler.cancel-run`, `clear-run`                              |
+| `POST /registry/scheduler/stop-all`, `/start-all` (`service`, `reason?`, `by?`)  | queue `scheduler.stop-all`, `start-all` for one service                |
 
 Lists answer `{ items, pagination }` and follow the `pag` rule: a `GET` takes only `limit` and
 `offset`; a search, conditions and a sort go in the body of `POST .../filter` (paging still in

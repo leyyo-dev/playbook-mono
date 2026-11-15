@@ -1,14 +1,21 @@
 import { Input } from '@leyyo/core';
 import type { HttpList } from '@leyyo/common-http';
-import { contract, Get, HttpApi, PageQuery, Post, Status } from '@leyyo/common-http';
-import { FilterInput } from '../list-filter.ts';
+import {
+  contract,
+  Get,
+  HttpApi,
+  HttpFilterRequest,
+  PageQuery,
+  Post,
+  Status,
+} from '@leyyo/common-http';
 import type { SharedDigest, SourceConnection } from './source-registry.ts';
 
 /**
  * What the server learned of the data sources (not under `/leyyo/`, the application's own API):
  * the connections of every service and the secrets they share. Lists follow the `pag` rule:
  * `GET` takes only `limit` and `offset`; a search, filters and a sort go in the body of
- * `POST .../filter?limit=&offset=` (`FilterInput`).
+ * `POST .../filter?limit=&offset=` (`HttpFilterRequest`).
  */
 @HttpApi('/registry/sources')
 export class SourcesApi {
@@ -25,9 +32,9 @@ export class SourcesApi {
    * (`limit`, `offset`).
    */
   @Post('/connections/filter')
-  @Input(FilterInput)
+  @Input(HttpFilterRequest)
   @Status(200)
-  filterConnections(input: FilterInput): Promise<HttpList<SourceConnection>> {
+  filterConnections(input: HttpFilterRequest): Promise<HttpList<SourceConnection>> {
     return contract(input);
   }
 

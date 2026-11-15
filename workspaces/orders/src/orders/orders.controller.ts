@@ -1,7 +1,6 @@
 import { Fqn, NotFoundError, type HandlerContext } from '@leyyo/core';
 import type { HttpList } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
-import { listFilter, type FilterFields } from '../list-filter.ts';
 import { orderStore } from './order-store.ts';
 import { customerOfCall, OrdersAuth } from './orders-auth.ts';
 import {
@@ -12,9 +11,10 @@ import {
   type OrderIdDto,
   type OrderQuery,
 } from './orders.api.ts';
+import { httpListFilter, type HttpFilterFields } from '@leyyo/common-http';
 
 /** The fields `POST /orders/filter` filters and sorts by. */
-const ORDER_FIELDS: FilterFields<OrderDto> = {
+const ORDER_FIELDS: HttpFilterFields<OrderDto> = {
   status: { type: 'text', of: (o) => o.status },
   email: { type: 'text', of: (o) => o.email },
   'address.country': { type: 'text', of: (o) => o.address.country },
@@ -33,7 +33,7 @@ const ORDER_FIELDS: FilterFields<OrderDto> = {
 export class OrdersController extends OrdersApi {
   /** The orders of the caller's customer, cut to the page. */
   override list(input: OrderQuery, ctx?: HandlerContext): Promise<HttpList<OrderDto>> {
-    return Promise.resolve(listFilter.page(orderStore.list(customerOfCall(ctx)), input));
+    return Promise.resolve(httpListFilter.page(orderStore.list(customerOfCall(ctx)), input));
   }
 
   /**
@@ -42,8 +42,8 @@ export class OrdersController extends OrdersApi {
    */
   override filter(input: OrderFilter, ctx?: HandlerContext): Promise<HttpList<OrderDto>> {
     return Promise.try(() =>
-      listFilter.page(
-        listFilter.apply(orderStore.list(customerOfCall(ctx)), input, ORDER_FIELDS),
+      httpListFilter.page(
+        httpListFilter.apply(orderStore.list(customerOfCall(ctx)), input, ORDER_FIELDS),
         input,
       ),
     );

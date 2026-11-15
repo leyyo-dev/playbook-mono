@@ -5,16 +5,16 @@ import {
   Get,
   Header,
   HttpApi,
+  HttpFilterRequest,
   HttpList,
-  Path,
   PageQuery,
+  Path,
   Post,
   Status,
   Throws,
 } from '@leyyo/common-http';
 import { Example, Summary, Tag } from '@leyyo/doc';
 import { IsCountry, IsCurrency, IsLocale } from '@leyyo/rule-format';
-import { FilterInput } from '../list-filter.ts';
 import {
   IsIban,
   IsPhoneNumber,
@@ -95,11 +95,11 @@ export class OrderQuery extends PageQuery {
 
 /**
  * The orders to find: `limit` and `offset` in the query; the search, the conditions and the sort
- * in the body (`FilterInput`). The fields: `status`, `email`, `address.country`, `address.city`,
+ * in the body (`HttpFilterRequest`). The fields: `status`, `email`, `address.country`, `address.city`,
  * `total` and `createdAt` (ISO 8601).
  */
 @Fqn('leyyo.playbook.orders.OrderFilter')
-export class OrderFilter extends FilterInput {
+export class OrderFilter extends HttpFilterRequest {
   /** The language of the texts of the answer. */
   @Header('Accept-Language') @Field('text | undefined') @IsLocale() language?: string;
 }

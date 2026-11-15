@@ -1,8 +1,13 @@
 import { Fqn } from '@leyyo/core';
-import { HttpList, type PageQuery } from '@leyyo/common-http';
+import {
+  HttpList,
+  httpListFilter,
+  type HttpFilterFields,
+  type HttpFilterRequest,
+  type PageQuery,
+} from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
 import { HookAuth } from '../hooks/hook-auth.ts';
-import { listFilter, type FilterFields, type FilterInput } from '../list-filter.ts';
 import {
   schedulerRegistry,
   type QueuedCommand,
@@ -18,14 +23,14 @@ import {
 } from './scheduler-registry.api.ts';
 
 /** The fields `POST /registry/scheduler/jobs/filter` filters and sorts by. */
-const JOB_FIELDS: FilterFields<SchedulerJob> = {
+const JOB_FIELDS: HttpFilterFields<SchedulerJob> = {
   service: { type: 'text', of: (j) => j.service },
   job: { type: 'text', of: (j) => j.job },
   description: { type: 'text', of: (j) => j.description },
 };
 
 /** The fields `POST /registry/scheduler/runs/filter` filters and sorts by. */
-const RUN_FIELDS: FilterFields<SchedulerRun> = {
+const RUN_FIELDS: HttpFilterFields<SchedulerRun> = {
   service: { type: 'text', of: (r) => r.service },
   job: { type: 'text', of: (r) => r.job },
   pod: { type: 'text', of: (r) => r.pod },
@@ -43,7 +48,7 @@ const RUN_FIELDS: FilterFields<SchedulerRun> = {
 export const given = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> =>
   (value === undefined ? {} : { [key]: value }) as Partial<Record<K, V>>;
 
-/** Serves `SchedulerRegistryApi` from the scheduler module; a filter is checked by `listFilter`. */
+/** Serves `SchedulerRegistryApi` from the scheduler module; a filter is checked by `httpListFilter`. */
 @Fqn('leyyo.playbook.hook.scheduler.SchedulerRegistryController')
 @Controller()
 @HookAuth()
@@ -59,15 +64,15 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
    *
    */
   override jobs(input: PageQuery): Promise<HttpList<SchedulerJob>> {
-    return Promise.resolve(listFilter.page(schedulerRegistry.jobs(), input));
+    return Promise.resolve(httpListFilter.page(schedulerRegistry.jobs(), input));
   }
 
   /**
    *
    */
-  override filterJobs(input: FilterInput): Promise<HttpList<SchedulerJob>> {
+  override filterJobs(input: HttpFilterRequest): Promise<HttpList<SchedulerJob>> {
     return Promise.try(() =>
-      listFilter.page(listFilter.apply(schedulerRegistry.jobs(), input, JOB_FIELDS), input),
+      httpListFilter.page(httpListFilter.apply(schedulerRegistry.jobs(), input, JOB_FIELDS), input),
     );
   }
 
@@ -75,15 +80,15 @@ export class SchedulerRegistryController extends SchedulerRegistryApi {
    *
    */
   override runs(input: PageQuery): Promise<HttpList<SchedulerRun>> {
-    return Promise.resolve(listFilter.page(schedulerRegistry.runs(), input));
+    return Promise.resolve(httpListFilter.page(schedulerRegistry.runs(), input));
   }
 
   /**
    *
    */
-  override filterRuns(input: FilterInput): Promise<HttpList<SchedulerRun>> {
+  override filterRuns(input: HttpFilterRequest): Promise<HttpList<SchedulerRun>> {
     return Promise.try(() =>
-      listFilter.page(listFilter.apply(schedulerRegistry.runs(), input, RUN_FIELDS), input),
+      httpListFilter.page(httpListFilter.apply(schedulerRegistry.runs(), input, RUN_FIELDS), input),
     );
   }
 

@@ -6,12 +6,12 @@ import {
   Delete,
   Get,
   HttpApi,
+  HttpFilterRequest,
   PageQuery,
   Path,
   Post,
   Status,
 } from '@leyyo/common-http';
-import { FilterInput } from '../list-filter.ts';
 import type {
   QueuedCommand,
   SchedulerJob,
@@ -116,7 +116,7 @@ export class AllJobsInput {
  * such service, the command reaches every service. `stop-all` and `start-all` require it.
  *
  * Lists follow the `pag` rule: `GET` takes only `limit` and `offset`; a search, filters and a sort
- * go in the body of `POST .../filter?limit=&offset=` (`FilterInput`).
+ * go in the body of `POST .../filter?limit=&offset=` (`HttpFilterRequest`).
  */
 @HttpApi('/registry/scheduler')
 export class SchedulerRegistryApi {
@@ -135,9 +135,9 @@ export class SchedulerRegistryApi {
 
   /** The jobs that match a filter on `service`, `job` or `description` (`limit`, `offset`). */
   @Post('/jobs/filter')
-  @Input(FilterInput)
+  @Input(HttpFilterRequest)
   @Status(200)
-  filterJobs(input: FilterInput): Promise<HttpList<SchedulerJob>> {
+  filterJobs(input: HttpFilterRequest): Promise<HttpList<SchedulerJob>> {
     return contract(input);
   }
 
@@ -154,9 +154,9 @@ export class SchedulerRegistryApi {
    * sorted (`limit`, `offset`).
    */
   @Post('/runs/filter')
-  @Input(FilterInput)
+  @Input(HttpFilterRequest)
   @Status(200)
-  filterRuns(input: FilterInput): Promise<HttpList<SchedulerRun>> {
+  filterRuns(input: HttpFilterRequest): Promise<HttpList<SchedulerRun>> {
     return contract(input);
   }
 

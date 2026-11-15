@@ -44,8 +44,8 @@ A list follows the `pag` rule: `GET /orders` takes only `limit` and `offset`; a 
 and a sort go in the body of `POST /orders/filter?limit=&offset=` (`OrderFilter`: `query`,
 `where`, `orderBy`). The fields are `status`, `email`, `address.country`, `address.city`, `total`
 and `createdAt`; each operator is checked against the field's type, and anything else is a 400
-`BadRequestError`. `src/list-filter.ts` does it; the hook application has the same file, as the
-two applications share no package.
+`BadRequestError`. `httpListFilter` of `@leyyo/common-http` does it, for the hook application
+too.
 
 ## Customers
 
