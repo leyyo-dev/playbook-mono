@@ -10,3 +10,7 @@
   its replicas.
 - [4][low] **Kafka**: the broker side supports NATS and RabbitMQ; Kafka (`@leyyo/broker-kafka`)
   needs its native module, left out for now.
+
+## From the notes (user, 2026-11-17)
+
+- [5][low] Load **`@leyyo/app-otel`** in the playbook services (y:inf; deep audit, group 10).
