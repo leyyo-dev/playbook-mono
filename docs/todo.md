@@ -14,3 +14,10 @@
 ## From the notes (user, 2026-11-17)
 
 - [5][low] Load **`@leyyo/app-otel`** in the playbook services (y:inf; deep audit, group 10).
+
+## From the NestJS comparison (user, 2026-11-17)
+
+- [6][hot] **Let `orders` show what the comparison quotes**: its store through DI (`orderStore`
+  is a module singleton, `order-store.ts` near 92) and its tests on `@leyyo/test`
+  (`useTestApp`, `app.call`) instead of resetting seven singletons by hand (`test/app.test.ts`);
+  `docs/nestjs-comparison.md` of leyyo/common-mono quotes this service (common-mono [114]).

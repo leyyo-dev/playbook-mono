@@ -1,0 +1,240 @@
+# Use cases
+
+The reasons behind features, written down when they were decided, so the examples, the tutorials
+and the getting-started guide (Phase 6 of leyyo/common-mono `todo.md`) can tell the story behind
+each API. One section per feature: the situation, what NestJS does, what Leyyo offers, what it
+brings and why it is shaped this way. This file covers `@leyyo/playbook-hook`, the reference server
+of Leyyo's hooks (leyyo/common-mono `docs/hooks.md`).
+
+## A central server that sees every service, pod and connection (2026-11-08)
+
+**Situation.** A platform team runs forty services on Kubernetes. Someone asks: which pods talk to
+the billing database right now, with which driver and options, and which services share the same
+password? The answers are spread over deployment yamls, secret stores and the code of each
+service. Nobody can see the running system as one picture.
+
+**In NestJS.** Nothing. `@nestjs/terminus` tells whether one pod is healthy, Prometheus counts
+things, but there is no protocol by which a module tells a central place what it opened and how
+it is set up. A team builds a registry by hand in every service, or does without.
+
+**What Leyyo offers.** Every Leyyo area reports its connections through a hook (`{area}.opened`,
+`{area}.closed`, carrying `service` and `pod`), and `@leyyo/playbook-hook` is a server that takes
+them. A service attaches one transport; the server lists the connections and the shared secrets:
+
+```ts
+import { HttpClient, httpHookTransport } from '@leyyo/http';
+import { scheduler } from '@leyyo/scheduler';
+
+const hooks = httpHookTransport(
+  new HttpClient({ baseUrl: hookConfig.baseUrl, headers: { 'Api-Key': hookConfig.apiKey } }),
+  { pollMs: 5000 },
+);
+scheduler.hook(hooks); // the other areas attach the same transport: sqls.hook(hooks, ...)
+```
+
+```text
+GET  /playbook-hook/registry/sources/connections?limit=20&offset=0
+POST /playbook-hook/registry/sources/connections/filter   (HttpFilterRequest)
+GET  /playbook-hook/registry/sources/secrets              (every digest, isShared across services)
+```
+
+**What it brings.**
+
+- One place that answers "who is connected to what, with which options", per service and pod.
+- Secrets never leave in clear: a field marked `@Secret()` goes out as a digest, and equal digests
+  show which services share a credential (`isShared`), so a leaked password's blast radius is one
+  query away.
+- Hooks never get in the way of the work: they run after it, are not awaited, and a failure is
+  logged and dropped.
+
+**Why it is shaped this way.** Hooks carry metadata, never measurements (no counts, no durations):
+those are metrics, and sending them would make traffic grow with the work instead of with changes.
+
+## Operating schedulers of every service from one panel (2026-11-08)
+
+**Situation.** Jobs run in many services. An operator wants to see every job and its last runs,
+trigger one with a payload, pause it for a maintenance window, or stop every job of one service
+during an incident, without a deploy and without opening a shell on a pod.
+
+**In NestJS.** `@nestjs/schedule` gives `SchedulerRegistry`, which works only inside the process.
+Remote control means writing an admin controller in each service, securing it, and calling every
+pod by hand. bull-board shows BullMQ queues, not cron jobs.
+
+**What Leyyo offers.** The scheduler module of the server keeps the services, pods, jobs and runs
+that `@leyyo/scheduler` reports, and its API queues the scheduler's commands; every pod of the
+target service picks them up through its transport:
+
+```text
+GET  /playbook-hook/registry/scheduler/jobs?limit=20&offset=0
+POST /playbook-hook/registry/scheduler/jobs/nightly-report/trigger
+     { "service": "billing", "payload": { "month": "2026-10" }, "isDryRun": true }
+POST /playbook-hook/registry/scheduler/jobs/nightly-report/pause
+     { "service": "billing", "reason": "db maintenance", "until": "2026-11-18T06:00:00Z" }
+POST /playbook-hook/registry/scheduler/runs/:runId/cancel
+POST /playbook-hook/registry/scheduler/stop-all   { "service": "billing", "reason": "incident" }
+```
+
+**What it brings.**
+
+- One panel for the jobs of every service: history, pause and resume, enable and disable,
+  schedule changes, cancel a run, dry runs.
+- A command reaches every pod of the service, whether the pod polls over HTTP or consumes from a
+  broker; no pod address is needed.
+- Safe defaults: `stop-all` requires a `service` (422 without it), so one call never stops the
+  whole platform; a trigger with no known target is refused (`SchedulerTargetUnknownError`)
+  instead of running the job in every service that has it.
+
+**Why it is shaped this way.** The target service is a field of the body, not a path segment, so
+every command keeps one route; the one `DELETE` takes it as `?service=`, as Leyyo reads a
+`DELETE`'s input.
+
+## Only the server may write commands; services may only report (2026-11-15)
+
+**Situation.** Every service polls the command channels. If any service could post to
+`scheduler.stop-all`, one compromised or buggy service could stop the jobs of all the others.
+
+**In NestJS.** Not applicable: there is no such protocol. A hand-made one usually trusts whatever
+reaches the internal network.
+
+**What Leyyo offers.** A module reserves the channels it writes (`hookChannels.reserve`); a post
+to one is refused with `HookChannelReservedError` (403) whoever sends it. Credentials are split:
+services report with `HOOK_TOKENS` / `HOOK_API_KEYS`, and only operator credentials
+(`HOOK_OPERATOR_TOKENS`, `HOOK_OPERATOR_API_KEYS`) pass the routes that queue commands
+(`HookOperatorAuth`). With no credentials the routes are open only on a developer machine
+(`IS_LOCAL=true`); anywhere else the start fails (`leyyo.playbook.hook.no-credentials`).
+
+**What it brings.**
+
+- A service token can never become a command; the panel is the only writer.
+- No "open by accident" in production: missing credentials stop the start, not the first request.
+- The audit finding (3, 5.1) that a post to a command channel was relayed to every service is
+  closed by construction, not by a convention.
+
+## Signed commands and signed reports (decided 2026-11-15)
+
+**Situation.** A command travels through a broker or a poll and is applied later by a pod. The pod
+must know the command came from the hub and is not old; the hub must know a report came from a
+real service.
+
+**In NestJS.** Nothing built in; `@nestjs/microservices` carries messages without signatures. A
+team adds HMAC by hand per transport.
+
+**What Leyyo offers.** With `HUB_SIGNING_KEY` (an Ed25519 private key only the server holds) every
+command and every answer is signed (`hubSigning.sign`); services hold only the public
+`HUB_VERIFY_KEY`, which can check but never sign. With `HUB_REPORT_KEY`, an event or request
+without a valid report signature is refused (`HookReportRefusedError`, 401). A service drops a
+command older than `HUB_SIGNATURE_MAX_AGE_MS` (5 minutes).
+
+```bash
+openssl genpkey -algorithm ed25519 -out hub.pem   # HUB_SIGNING_KEY of the server (secret)
+openssl pkey -in hub.pem -pubout                  # HUB_VERIFY_KEY of every service
+openssl rand -base64 48                           # HUB_REPORT_KEY of the server and the services
+```
+
+**What it brings.**
+
+- A stolen service secret cannot forge a command: the services never hold the signing key.
+- A pod that polls late never applies an old command (replay window of 5 minutes).
+- The same protection over HTTP and over a broker.
+
+## One contract over HTTP polls or a broker (2026-11-08)
+
+**Situation.** Some services can reach the central server only over HTTP; others already share a
+NATS or RabbitMQ cluster and should not poll. The server must serve both without two code paths.
+
+**In NestJS.** `@nestjs/microservices` gives transports, but each handler is bound to one
+transport's patterns, and HTTP polling with cursors and consumer groups is not one of them.
+
+**What Leyyo offers.** The same routes for every area (`POST /leyyo/hooks/{channel}`,
+`.../request`, `GET /leyyo/hooks/{channel}?mode=&group=&after=`), with broadcast and shared polls.
+With `HOOK_BROKER_DRIVER=nats` or `rabbitmq` the server also consumes `leyyo.{channel}` and
+answers requests on `leyyo.{channel}.reply`, through the two halves `@leyyo/broker` gives a
+server, `brokerHookTransport` and `brokerHookReplier`. A service switches with one line:
+`brokerHookTransport(brokers.get())` instead of `httpHookTransport(...)`.
+
+**What it brings.**
+
+- Shared polls: one item reaches one poll of a group (at most once); broadcast polls reach every
+  pod, with no state kept per instance.
+- Request/reply over both transports, with a refusal revived as its Leyyo error class on the
+  client side.
+- Modules never touch a route or a topic, so a new transport changes no module.
+
+## Areas plug in as modules on a plumbing that knows none (2026-11-08)
+
+**Situation.** Today the server handles data sources and the scheduler; tomorrow entity search
+documents and i18n texts. Each new area must not mean editing the routes or the broker code.
+
+**In NestJS.** Modules exist, but a team would still write a controller and a consumer per area.
+
+**What Leyyo offers.** `hookChannels` is the plumbing; a module registers its channels and writes
+commands, nothing more:
+
+```ts
+hookChannels.onEvent('scheduler.started', (data, sender) => registry.run('started', data, sender));
+hookChannels.onRequest('scheduler.jobs', (data) => registry.jobs(serviceOf(data)));
+hookChannels.reserve('scheduler.stop-all');
+await hookChannels.write('scheduler.trigger-job', command);
+```
+
+A channel no module handles is a relay between services (one sends, another polls); a poll never
+creates one.
+
+**What it brings.**
+
+- A new area is a folder with one `register()`; routes, auth, signing and broker come for free.
+- Wire data is checked field by field; a malformed event is dropped with a warning, never trusted
+  from its type.
+
+## Bounded memory, with every drop counted (2026-11-08)
+
+**Situation.** Pod names change on every deployment. A registry keyed by pod grows forever unless
+something forgets old pods, and a silent drop hides problems.
+
+**In NestJS.** Not applicable; a hand-made registry usually forgets this until it runs out of
+memory.
+
+**What Leyyo offers.** Everything the server keeps is bounded by count or age, each with a key:
+items per channel (`HOOK_RETENTION`), relay channels, poll groups (`HOOK_MAX_GROUPS`,
+`HOOK_GROUP_IDLE_MS`), drained and silent pods (`REGISTRY_DRAINED_POD_TTL_MS`,
+`REGISTRY_SILENT_POD_TTL_MS`), runs and connections. `RegistryPruner` prunes on a timer and every
+read prunes too; what is dropped is logged and counted (`dropped` of `hookChannels`,
+`schedulerRegistry`, `sourceRegistry`).
+
+**What it brings.**
+
+- Safe to run for months through many deployments.
+- A dropped group or a restarted server reads again from the oldest item kept: an item may come
+  twice, never be skipped.
+
+**Why it is shaped this way.** It is a reference of the contract, not a product: everything is in
+memory, and one process serves everything. Persistence is planned (below).
+
+## Modules for entity search documents and i18n texts (planned, todo [1])
+
+Planned: two more modules on `hookChannels`. The entity module takes the search documents of
+leyyo/entity-mono, which are sent with `deliver` instead of `emit` (the sender waits and retries,
+so they are never lost); the i18n module takes the texts of the services. Left for the end of the
+leyyo work.
+
+## Persistence and replicas (planned, todo [3])
+
+Planned: keep the registry and the channels in a store and share the shared-poll cursors between
+replicas, so a restart forgets nothing and the server can run as more than one pod. Today a
+restart forgets every connection, job, run and queued command.
+
+## Kafka as the hook broker (planned, todo [4])
+
+Planned: `HOOK_BROKER_DRIVER=kafka` through `@leyyo/broker-kafka`. Today the broker side supports
+NATS and RabbitMQ; Kafka was left out because of its native module.
+
+## Tracing the playbook services (planned, todo [5])
+
+Planned: load `@leyyo/app-otel` in the playbook services, so the examples also show a span per
+handler with the same attribute names in logs and spans.
+
+## The orders example shows DI and the test kit (planned, todo [6])
+
+Planned: `@leyyo/playbook-orders` gets its store through DI (today `orderStore` is a module
+singleton) and its tests on `@leyyo/test` (`useTestApp`, `app.call`) instead of resetting seven
+singletons by hand, since leyyo/common-mono `docs/nestjs-comparison.md` quotes this service.

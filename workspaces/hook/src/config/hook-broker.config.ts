@@ -12,5 +12,5 @@ export class HookBrokerConfig {
   /** `HOOK_BROKER_DRIVER`: `none`, `nats` or `rabbitmq`. */
   @Field('leyyo.playbook.hook.HookBrokerDriver') driver: HookBrokerDriver = 'none';
   /** `HOOK_BROKER_GROUP`: the first part of the server's consumer groups. */
-  @Field('text') group = 'playbook-hook';
+  @Field('leyyo.core.PlainText') group = 'playbook-hook';
 }

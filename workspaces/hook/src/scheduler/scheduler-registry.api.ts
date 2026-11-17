@@ -21,12 +21,12 @@ import type {
 
 /** Runs a job now. */
 export class TriggerJobInput {
-  @Path() @Field('text') job!: string;
+  @Path() @Field('leyyo.core.PlainText') job!: string;
   @Body() @Field('unknown') payload?: unknown;
   @Body() @Field('boolean | undefined') isDryRun?: boolean;
-  @Body() @Field('text | undefined') by?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') by?: string;
   /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
-  @Body() @Field('text | undefined') service?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') service?: string;
 }
 
 /**
@@ -34,79 +34,79 @@ export class TriggerJobInput {
  * @see ISO 8601
  */
 export class PauseJobInput {
-  @Path() @Field('text') job!: string;
-  @Body() @Field('text') reason!: string;
-  @Body() @Field('text | undefined') from?: string;
-  @Body() @Field('text | undefined') until?: string;
-  @Body() @Field('text | undefined') by?: string;
+  @Path() @Field('leyyo.core.PlainText') job!: string;
+  @Body() @Field('leyyo.core.PlainText') reason!: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') from?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') until?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') by?: string;
   /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
-  @Body() @Field('text | undefined') service?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') service?: string;
 }
 
 /** Ends the pause of a job. */
 export class ResumeJobInput {
-  @Path() @Field('text') job!: string;
-  @Body() @Field('text | undefined') by?: string;
+  @Path() @Field('leyyo.core.PlainText') job!: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') by?: string;
   /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
-  @Body() @Field('text | undefined') service?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') service?: string;
 }
 
 /** The remote switch of a job. */
 export class SwitchJobInput {
-  @Path() @Field('text') job!: string;
-  @Body() @Field('text | undefined') reason?: string;
-  @Body() @Field('text | undefined') by?: string;
+  @Path() @Field('leyyo.core.PlainText') job!: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') reason?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') by?: string;
   /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
-  @Body() @Field('text | undefined') service?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') service?: string;
 }
 
 /** Plans an activation or a deactivation of a job for a time. */
 export class ScheduleChangeInput {
-  @Path() @Field('text') job!: string;
-  @Body() @Field('text') id!: string;
+  @Path() @Field('leyyo.core.PlainText') job!: string;
+  @Body() @Field('leyyo.core.PlainText') id!: string;
   /** `activate` or `deactivate`; the scheduler checks it. */
-  @Body() @Field('text') action!: string;
+  @Body() @Field('leyyo.core.PlainText') action!: string;
   /**
    * ISO 8601.
    * @see ISO 8601
    */
-  @Body() @Field('text') at!: string;
-  @Body() @Field('text | undefined') reason?: string;
-  @Body() @Field('text | undefined') by?: string;
+  @Body() @Field('leyyo.core.PlainText') at!: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') reason?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') by?: string;
   /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
-  @Body() @Field('text | undefined') service?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') service?: string;
 }
 
 /** Removes a timed change of a job. */
 export class UnscheduleChangeInput {
-  @Path() @Field('text') job!: string;
-  @Path() @Field('text') changeId!: string;
+  @Path() @Field('leyyo.core.PlainText') job!: string;
+  @Path() @Field('leyyo.core.PlainText') changeId!: string;
   /** The service that runs it, in the query (`?service=`): a `DELETE` has no body. */
-  @Field('text | undefined') service?: string;
+  @Field('leyyo.core.PlainText | undefined') service?: string;
 }
 
 /** Cancels a run. */
 export class CancelRunInput {
-  @Path() @Field('text') runId!: string;
-  @Body() @Field('text | undefined') reason?: string;
-  @Body() @Field('text | undefined') by?: string;
+  @Path() @Field('leyyo.core.PlainText') runId!: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') reason?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') by?: string;
   /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
-  @Body() @Field('text | undefined') service?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') service?: string;
 }
 
 /** Clears a stuck run. */
 export class ClearRunInput {
-  @Path() @Field('text') runId!: string;
+  @Path() @Field('leyyo.core.PlainText') runId!: string;
   /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
-  @Body() @Field('text | undefined') service?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') service?: string;
 }
 
 /** Stops or starts every job of one service. */
 export class AllJobsInput {
   /** The service whose jobs stop or start: required, so no call stops every service at once. */
-  @Body() @Field('text') service!: string;
-  @Body() @Field('text | undefined') reason?: string;
-  @Body() @Field('text | undefined') by?: string;
+  @Body() @Field('leyyo.core.PlainText') service!: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') reason?: string;
+  @Body() @Field('leyyo.core.PlainText | undefined') by?: string;
 }
 
 /**

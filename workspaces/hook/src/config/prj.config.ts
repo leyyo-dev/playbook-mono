@@ -5,11 +5,11 @@ import { FQN } from '../fqn.ts';
 @Config(FQN.of('PrjConfig'), { prefix: 'PRJ' })
 export class PrjConfig {
   /** `PRJ_CONTEXT_PATH`: the prefix of every route, the application's basic name. */
-  @Field('text') contextPath = 'playbook-hook';
+  @Field('leyyo.core.PlainText') contextPath = 'playbook-hook';
   /** `PRJ_SUB_DOMAIN`: the subdomain of the application, when it has one. */
-  @Field('text | undefined') subDomain: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') subDomain: string | undefined;
   /** `PRJ_HOST`: the address the server listens on. */
-  @Field('text') @Host() host = '0.0.0.0';
+  @Field('leyyo.core.PlainText') @Host() host = '0.0.0.0';
   /** `PRJ_PORT`: the port the server listens on (7250, free in the Docker catalog). */
-  @Field('integer') @Port() port = 7250;
+  @Field('leyyo.core.Integer') @Port() port = 7250;
 }
