@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, describe, test } from 'vitest';
+import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, lifecycle, provider } from '@leyyo/core';
-import { testMatch, testTool } from '@leyyo/core/testing';
-import { httpServer } from '@leyyo/server';
-import { orderStore } from '../src/index.ts';
-import { runEach, startOnFreePort } from '../../../test/support.ts';
+import { testMatch } from '@leyyo/core/testing';
+import type { HttpReply, InjectedRequest } from '@leyyo/server';
+import { vitestKit } from '@leyyo/test/vitest';
+import { veloBranches, veloCities, veloPeople, type VeloPerson } from '@leyyo/test-velo';
+import '../src/index.ts';
 
 type Json = Record<string, unknown>;
 
@@ -13,69 +13,83 @@ const exampleOf = (part: unknown): Json =>
   (part as { content: Record<string, { example: Json }> }).content['application/json']?.example ??
   {};
 
-// The keys of two customers.
-const ALICE = 'alice-key-0001';
-const BOB = 'bob-key-0002';
+/** A customer of Velo's web shop, from the dictionary of `@leyyo/test-velo`. */
+const customerOf = (id: string): VeloPerson => {
+  const person = veloPeople.find((p) => p.id === id);
+  assert.ok(person !== undefined && !person.isStaff, `${id} is a customer of Velo`);
+  return person;
+};
 
-let baseUrl = '';
-let doc: Json = {};
+// Two customers of the web shop and their keys.
+const ZOFIA = customerOf('zofia-wojcik');
+const JURGEN = customerOf('jurgen-weissenborn');
+const ZOFIA_KEY = 'zofia-key-0001';
+const JURGEN_KEY = 'jurgen-key-0002';
 
-/** Undoes a start, also a failed one: the lifecycle, the server, the store and the config. */
-const reset = (): Promise<void> =>
-  runEach([
-    async () => {
-      if (lifecycle.state === 'running') {
-        await lifecycle.stop();
-      }
-    },
-    () => {
-      lifecycle.$testReset();
-    },
-    () => {
-      httpServer.$testReset();
-    },
-    () => {
-      provider.$testClear('http-server');
-    },
-    () => {
-      provider.$testClear('api-doc');
-    },
-    () => {
-      orderStore.$testReset();
-    },
-    () => {
-      config.$testReset();
-    },
-  ]);
-
-beforeAll(async () => {
-  const port = await startOnFreePort(async (free) => {
-    config.load({
-      sources: [
-        testTool.source({
-          PRJ_HOST: '127.0.0.1',
-          PRJ_PORT: String(free),
-          ORDERS_API_KEYS: `alice:${ALICE};bob:${BOB};broken`,
-        }),
-      ],
-    });
-    await lifecycle.start();
-    return free;
-  }, reset);
-  baseUrl = `http://127.0.0.1:${String(port)}/playbook-orders`;
-  doc = (await (await fetch(`${baseUrl}/infra/openapi.json`)).json()) as Json;
+const app = vitestKit.useTestApp({
+  // The only config of the application: no environment variables, no port.
+  config: {
+    ORDERS_API_KEYS: `${ZOFIA.id}:${ZOFIA_KEY};${JURGEN.id}:${JURGEN_KEY};broken`,
+  },
+  // The in-memory server of the kit, under the context path of the application.
+  http: { contextPath: 'playbook-orders' },
 });
 
-afterAll(reset);
+/** Sends a request to the application's in-memory server, below its context path. */
+const send = (request: InjectedRequest): Promise<HttpReply> =>
+  app().inject({ ...request, path: `/playbook-orders${request.path}` });
+
+/** The body of a JSON answer. */
+const jsonOf = (reply: HttpReply): Json => reply.body as Json;
+
+/** The OpenAPI document the application serves. */
+const docOf = async (): Promise<Json> =>
+  jsonOf(await send({ method: 'GET', path: '/infra/openapi.json' }));
+
+/** The paths of the OpenAPI document. */
+const pathsOf = async (): Promise<Record<string, Record<string, Json>>> =>
+  (await docOf())['paths'] as Record<string, Record<string, Json>>;
+
+/** Where Velo's branch in a city is: the address an order of that city goes to. */
+const addressIn = (city: string): Json => {
+  const branch = veloBranches.find((b) => b.city === city);
+  const place = veloCities.find((c) => c.id === city);
+  assert.ok(branch !== undefined && place !== undefined, `Velo has a branch in ${city}`);
+  return {
+    street: `${branch.address.street} ${branch.address.number}`,
+    city: place.name,
+    country: place.country,
+  };
+};
+
+/**
+ * The sample body of `POST /orders` as a customer sends it: the customer's e-mail address, the
+ * address of the branch in the customer's city, and the changes.
+ */
+const orderOf = async (customer: VeloPerson, changes: Json = {}): Promise<Json> => ({
+  ...exampleOf((await pathsOf())['/playbook-orders/orders']?.['post']?.['requestBody']),
+  email: customer.email,
+  address: addressIn(customer.city),
+  ...changes,
+});
+
+/** Places an order as a customer under an idempotency key. */
+const place = (apiKey: string, key: string, body: Json): Promise<HttpReply> =>
+  send({
+    method: 'POST',
+    path: '/orders',
+    headers: { 'idempotency-key': key, 'api-key': apiKey },
+    body,
+  });
 
 describe('[1.1] the OpenAPI document', () => {
   test('[1.1.1] is served with Swagger UI next to it', async () => {
-    assert.equal(doc['openapi'], '3.1.0');
-    assert.equal((await fetch(`${baseUrl}/infra/openapi`)).status, 200);
+    assert.equal((await docOf())['openapi'], '3.1.0');
+    assert.equal((await send({ method: 'GET', path: '/infra/openapi' })).status, 200);
   });
 
-  test('[1.1.2] every parameter, body and answer has a sample that follows its rules', () => {
-    const paths = doc['paths'] as Record<string, Record<string, Json>>;
+  test('[1.1.2] every parameter, body and answer has a sample that follows its rules', async () => {
+    const paths = await pathsOf();
     const create = paths['/playbook-orders/orders']?.['post'] ?? {};
     const body = exampleOf(create['requestBody']);
     // The developer's examples: of the class and of the fields.
@@ -98,129 +112,102 @@ describe('[1.1] the OpenAPI document', () => {
   });
 
   test('[1.1.3] the samples of a request are a request the server takes', async () => {
-    const paths = doc['paths'] as Record<string, Record<string, Json>>;
-    const create = paths['/playbook-orders/orders']?.['post'] ?? {};
+    const create = (await pathsOf())['/playbook-orders/orders']?.['post'] ?? {};
     const [key] = create['parameters'] as Json[];
-    const reply = await fetch(`${baseUrl}/orders`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'idempotency-key': String(key?.['example']),
-        'api-key': ALICE,
-      },
-      body: JSON.stringify(exampleOf(create['requestBody'])),
-    });
+    const reply = await place(
+      ZOFIA_KEY,
+      String(key?.['example']),
+      exampleOf(create['requestBody']),
+    );
     assert.equal(reply.status, 201);
-    const order = (await reply.json()) as Json;
-    const read = await fetch(`${baseUrl}/orders/${String(order['id'])}`, {
-      headers: { 'api-key': ALICE },
+    const order = jsonOf(reply);
+    const read = await send({
+      method: 'GET',
+      path: `/orders/${String(order['id'])}`,
+      headers: { 'api-key': ZOFIA_KEY },
     });
-    assert.equal(((await read.json()) as Json)['email'], order['email']);
+    assert.equal(jsonOf(read)['email'], order['email']);
   });
 });
 
-/** The sample body of `POST /orders`, with changes. */
-const sampleOrder = (changes: Json = {}): Json => {
-  const paths = doc['paths'] as Record<string, Record<string, Json>>;
-  return { ...exampleOf(paths['/playbook-orders/orders']?.['post']?.['requestBody']), ...changes };
-};
-
-/** Places an order as a customer under an idempotency key. */
-const place = (apiKey: string, key: string, body: Json): Promise<Response> =>
-  fetch(`${baseUrl}/orders`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'idempotency-key': key, 'api-key': apiKey },
-    body: JSON.stringify(body),
-  });
-
 describe('[1.2] the customers of the orders', () => {
   test('[1.2.1] without a key of ORDERS_API_KEYS every orders route answers 401', async () => {
-    assert.equal((await fetch(`${baseUrl}/orders`)).status, 401);
-    assert.equal(
-      (await fetch(`${baseUrl}/orders`, { headers: { 'api-key': 'wrong' } })).status,
-      401,
-    );
+    assert.equal((await send({ method: 'GET', path: '/orders' })).status, 401);
+    const wrong = await send({ method: 'GET', path: '/orders', headers: { 'api-key': 'wrong' } });
+    assert.equal(wrong.status, 401);
     // A malformed entry of the config is no key.
-    assert.equal(
-      (await fetch(`${baseUrl}/orders`, { headers: { 'api-key': 'broken' } })).status,
-      401,
-    );
-    const key = crypto.randomUUID();
-    assert.equal((await place('', key, sampleOrder())).status, 401);
-    assert.equal((await fetch(`${baseUrl}/infra/openapi.json`)).status, 200);
+    const broken = await send({ method: 'GET', path: '/orders', headers: { 'api-key': 'broken' } });
+    assert.equal(broken.status, 401);
+    assert.equal((await place('', crypto.randomUUID(), await orderOf(ZOFIA))).status, 401);
+    assert.equal((await send({ method: 'GET', path: '/infra/openapi.json' })).status, 200);
   });
 
   test('[1.2.2] a customer lists and reads only its own orders', async () => {
-    const mine = (await (await place(BOB, crypto.randomUUID(), sampleOrder())).json()) as Json;
+    const mine = jsonOf(await place(JURGEN_KEY, crypto.randomUUID(), await orderOf(JURGEN)));
     const listOf = async (apiKey: string): Promise<string[]> =>
       (
-        (await // fetch sends `Accept-Language: *`, which is no locale.
-        (
-          await fetch(`${baseUrl}/orders`, {
-            headers: { 'api-key': apiKey, 'accept-language': 'en' },
-          })
-        ).json()) as { items: Json[] }
-      ).items.map((o) => String(o['id']));
-    testMatch.same(await listOf(BOB), [mine['id']]);
-    assert.ok(!((await listOf(ALICE)) as unknown[]).includes(mine['id']));
-    const read = (apiKey: string): Promise<Response> =>
-      fetch(`${baseUrl}/orders/${String(mine['id'])}`, { headers: { 'api-key': apiKey } });
-    assert.equal((await read(BOB)).status, 200);
-    assert.equal((await read(ALICE)).status, 404);
+        jsonOf(await send({ method: 'GET', path: '/orders', headers: { 'api-key': apiKey } }))[
+          'items'
+        ] as Json[]
+      ).map((o) => String(o['id']));
+    testMatch.same(await listOf(JURGEN_KEY), [mine['id']]);
+    assert.ok(!(await listOf(ZOFIA_KEY)).includes(String(mine['id'])));
+    const read = (apiKey: string): Promise<HttpReply> =>
+      send({
+        method: 'GET',
+        path: `/orders/${String(mine['id'])}`,
+        headers: { 'api-key': apiKey },
+      });
+    assert.equal((await read(JURGEN_KEY)).status, 200);
+    assert.equal((await read(ZOFIA_KEY)).status, 404);
   });
 
   test('[1.2.3] an idempotency key is the customer’s own and holds one order', async () => {
     const key = crypto.randomUUID();
-    const first = await place(ALICE, key, sampleOrder());
+    const first = await place(ZOFIA_KEY, key, await orderOf(ZOFIA));
     assert.equal(first.status, 201);
-    const id = ((await first.json()) as Json)['id'];
+    const id = jsonOf(first)['id'];
     // The same key with the same order: the first order again.
-    const again = await place(ALICE, key, sampleOrder());
-    assert.equal(((await again.json()) as Json)['id'], id);
+    const again = await place(ZOFIA_KEY, key, await orderOf(ZOFIA));
+    assert.equal(jsonOf(again)['id'], id);
     // The same key with another order: refused.
-    const other = await place(ALICE, key, sampleOrder({ note: 'another order' }));
+    const other = await place(ZOFIA_KEY, key, await orderOf(ZOFIA, { note: 'another order' }));
     assert.equal(other.status, 422);
-    assert.equal(
-      ((await other.json()) as Json)['name'],
-      'leyyo.playbook.orders.IdempotencyKeyReusedError',
-    );
+    assert.equal(jsonOf(other)['name'], 'leyyo.playbook.orders.IdempotencyKeyReusedError');
     // Another customer with the same key places its own order.
-    const bob = await place(BOB, key, sampleOrder({ note: 'another order' }));
-    assert.equal(bob.status, 201);
-    assert.notEqual(((await bob.json()) as Json)['id'], id);
+    const jurgen = await place(JURGEN_KEY, key, await orderOf(JURGEN, { note: 'another order' }));
+    assert.equal(jurgen.status, 201);
+    assert.notEqual(jsonOf(jurgen)['id'], id);
   });
 });
 
 describe('[1.3] the list of the orders follows pag', () => {
-  /** A list call of a customer; the body makes it `POST /orders/filter`. */
-  const list = async (path: string, body?: Json): Promise<{ status: number; body: Json }> => {
-    const reply = await fetch(`${baseUrl}${path}`, {
+  /** A list call of Jürgen; the body makes it `POST /orders/filter`. */
+  const list = (path: string, body?: Json): Promise<HttpReply> =>
+    send({
       method: body === undefined ? 'GET' : 'POST',
-      headers: { 'content-type': 'application/json', 'api-key': BOB, 'accept-language': 'en' },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      path,
+      headers: { 'api-key': JURGEN_KEY },
+      ...(body === undefined ? {} : { body }),
     });
-    return { status: reply.status, body: (await reply.json()) as Json };
-  };
 
   test('[1.3.1] GET takes only the paging; the filters go to POST /orders/filter', async () => {
-    const izmir = sampleOrder({
-      address: { street: 'Main 1', city: 'Izmir', country: 'TR' },
-      note: 'filter',
-    });
-    await place(BOB, crypto.randomUUID(), izmir);
+    // A gift sent to the branch in Reykjavík: no other order goes there.
+    const gift = await orderOf(JURGEN, { address: addressIn('reykjavik'), note: 'filter' });
+    await place(JURGEN_KEY, crypto.randomUUID(), gift);
     const all = await list('/orders?limit=100&status=paid');
     // A filter in the query is no filter.
-    assert.ok((all.body['items'] as Json[]).length > 0);
+    assert.ok((jsonOf(all)['items'] as Json[]).length > 0);
     const found = await list('/orders/filter?limit=1', {
       where: [
         { name: 'status', op: 'in', values: ['draft', 'paid'] },
-        { name: 'address.city', op: 'eq', values: ['Izmir'] },
+        { name: 'address.city', op: 'eq', values: ['Reykjavík'] },
       ],
       orderBy: [{ name: 'createdAt', direction: 'desc' }],
     });
     assert.equal(found.status, 200);
-    testMatch.same(found.body['pagination'], { limit: 1, offset: 0, total: 1 });
-    testMatch.like((found.body['items'] as Json[])[0]?.['address'], { city: 'Izmir' });
+    testMatch.same(jsonOf(found)['pagination'], { limit: 1, offset: 0, total: 1 });
+    testMatch.like((jsonOf(found)['items'] as Json[])[0]?.['address'], { city: 'Reykjavík' });
   });
 
   test('[1.3.2] a field or an operator the list does not take is a 400', async () => {

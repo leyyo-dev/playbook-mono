@@ -83,9 +83,35 @@ leyyo start -w orders
 ```
 
 Then open `http://localhost:7251/playbook-orders/infra/openapi`, with `ORDERS_API_KEYS` set in
-`.env` and the key sent as `Api-Key`. The orders are kept in memory; a restart forgets them.
+`.env` and the key sent as `Api-Key`. The orders are kept in memory by `OrderStore`, an
+`@Injectable()` of the container; a restart forgets them. `OrdersController` takes it with
+`@Inject(OrderStore) private accessor _store!: OrderStore`, resolved at its first read.
 
 `OrdersAppSetup` attaches the server and the document in its `@OnBootstrap` hook, once the config
-is loaded. The hosts of the document and of Swagger UI add their routes when the application gets
+is loaded; a server attached before the start (the in-memory one of the test kit) is kept. The hosts of the document and of Swagger UI add their routes when the application gets
 ready (`@OnReady({ before: [HttpServerHost] })`), so they find both, and the server listens after
 them.
+
+## Tests
+
+The tests run on the test kit of Leyyo (`@leyyo/test`), with no port and no network, and draw
+their customers, cities and orders from Velo, the made-up bicycle shop of `@leyyo/test-velo`
+([Velo is made up](https://github.com/leyyonet/test-mono/blob/main/docs/velo.md)):
+
+```ts
+const app = vitestKit.useTestApp({
+  config: { ORDERS_API_KEYS: `${ZOFIA.id}:${ZOFIA_KEY}` }, // the only config source
+  http: { contextPath: 'playbook-orders' }, // the in-memory server: app().inject(...)
+  overrides: [{ key: OrderStore, provider: { useValue: store } }], // a fake store
+});
+
+await app().call(OrdersController, 'one', { orderId }); // the handler, without a server
+```
+
+- `test/app.test.ts`: the document, the customers and the lists through `app().inject(...)`.
+- `test/fake-store.test.ts`: `OrderStore` replaced with a store that serves the paid orders of
+  `veloFactories.orders` (Nest's `overrideProvider(OrderStore).useValue(...)`), and
+  `app().call(...)` with and without the `Api-Key` that `@OrdersAuth` reads.
+
+Stopping the application (after the file) runs every reset of `testResets`; nothing is reset by
+hand.

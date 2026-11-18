@@ -37,7 +37,8 @@ const ordersAuthDef = defineCheck({
   failure: UnauthorizedError,
   callback: (ctx: HandlerContext) => {
     const { apiKeys = [] } = config.get(OrdersConfig);
-    const customer = customerOf(ctx.get(HTTP_REQUEST).headers['api-key'], apiKeys);
+    // A call without an HTTP request (`app.call` of the test kit) has no key either.
+    const customer = customerOf(ctx.find(HTTP_REQUEST)?.headers['api-key'], apiKeys);
     if (customer === undefined) {
       return false;
     }

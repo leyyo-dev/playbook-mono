@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Injectable } from '@leyyo/core';
 import { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
 import type { NewOrderDto, OrderDto } from './orders.api.ts';
 
@@ -10,9 +11,11 @@ interface PlacedOrder {
 
 /**
  * The orders, kept in memory: this is an example, a restart forgets them. Every order belongs to
- * the customer who placed it, who alone sees it.
+ * the customer who placed it, who alone sees it. One instance of the container; the controller
+ * takes it with `@Inject(OrderStore)`, and a test replaces it with `overrides` of `@leyyo/test`.
  */
-class OrderStore {
+@Injectable()
+export class OrderStore {
   private readonly _orders = new Map<string, OrderDto>();
   private readonly _owners = new Map<string, string>();
   private readonly _byKey = new Map<string, PlacedOrder>();
@@ -58,13 +61,6 @@ class OrderStore {
     return order;
   }
 
-  /** Forgets every order; for tests only. */
-  $testReset(): void {
-    this._orders.clear();
-    this._owners.clear();
-    this._byKey.clear();
-  }
-
   /** The digest of an order as sent, without its key: the same fields give the same digest. */
   private _digestOf(input: NewOrderDto): string {
     const order = Object.entries(input).filter(([field]) => field !== 'idempotencyKey');
@@ -87,6 +83,3 @@ class OrderStore {
     return JSON.stringify(value);
   }
 }
-
-/** The orders of the application. */
-export const orderStore = new OrderStore();

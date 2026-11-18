@@ -35,7 +35,10 @@ Docker catalog.
   (`import { strict as assert } from 'node:assert'`), and `testMatch` of `@leyyo/core/testing`
   where it has no form (`same`, `like`, `error`, `anyOf`, `text`, `someOf`). Never Vitest's
   `expect`; ESLint asks for `test` and for an assertion in every test.
-- Helpers both applications' tests use live in the root's `test/support.ts`: `startOnFreePort`
+- `orders` runs its tests on the test kit of Leyyo (`@leyyo/test`: `vitestKit.useTestApp` with its
+  in-memory server, `overrides`, `app.call`) and draws its data from Velo (`@leyyo/test-velo`, the
+  leyyo `prd.8` rule); its fakes are providers replaced through `overrides`, never mocks.
+- Helpers the applications' tests use live in the root's `test/support.ts`: `startOnFreePort`
   (an application's lifecycle cannot listen on port 0, so it takes a free port and tries another
   when a process took it in between) and `runEach` (cleanup steps that each run, also after one
   failed); config

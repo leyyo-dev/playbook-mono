@@ -8,4 +8,4 @@ import '@leyyo/doc-swagger-ui';
 
 export { OrdersAppSetup } from './app-setup.service.ts';
 export { OrdersController } from './orders/orders.controller.ts';
-export { orderStore } from './orders/order-store.ts';
+export { OrderStore } from './orders/order-store.ts';

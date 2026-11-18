@@ -233,8 +233,23 @@ NATS and RabbitMQ; Kafka was left out because of its native module.
 Planned: load `@leyyo/app-otel` in the playbook services, so the examples also show a span per
 handler with the same attribute names in logs and spans.
 
-## The orders example shows DI and the test kit (planned, todo [6])
+## The orders example shows DI and the test kit (2026-11-19)
 
-Planned: `@leyyo/playbook-orders` gets its store through DI (today `orderStore` is a module
-singleton) and its tests on `@leyyo/test` (`useTestApp`, `app.call`) instead of resetting seven
-singletons by hand, since leyyo/common-mono `docs/nestjs-comparison.md` quotes this service.
+**Situation.** A service's store is reached by its controller, and its tests replace the store
+with a fake, or run a handler without a server, without undoing every singleton by hand.
+
+**In NestJS.** The store is a provider in a module, injected through the constructor; a test builds
+`Test.createTestingModule(...)`, replaces it with `overrideProvider(OrderStore).useValue(fake)`,
+and starts the application (supertest) to reach the routes.
+
+**What Leyyo offers.** `OrderStore` of `@leyyo/playbook-orders` is an `@Injectable()`, and the controller takes
+it with `@Inject(OrderStore) private accessor _store!: OrderStore`, resolved at its first read. The
+tests use `vitestKit.useTestApp({ config, http, overrides })` of `@leyyo/test`: config only from
+the values given, the in-memory server of the kit (`app.inject`), and
+`overrides: [{ key: OrderStore, provider: { useValue: store } }]` for a fake store that serves the
+orders of `veloFactories.orders` (`test/fake-store.test.ts`). `app.call(OrdersController, 'one',
+input)` runs the handler through its checks, validation and output whitelist without a server.
+
+**What it brings.** No port, no `startOnFreePort` and no list of seven resets: stopping the test
+application runs every reset registered in `testResets`. The override reads like Nest's, and the
+same file shows a call with and without the `Api-Key` the check reads.
