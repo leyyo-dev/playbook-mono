@@ -43,7 +43,7 @@ interface HookPollQuery {
   readonly instance?: string | undefined;
 }
 
-const log = logger.named('leyyo.playbook.hook.channels');
+const log = logger.named('leyyo.playbook.hook.HookChannels');
 
 const MODES: readonly string[] = ['shared', 'broadcast'] satisfies readonly HookPollMode[];
 

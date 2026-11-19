@@ -3,7 +3,7 @@ import { brokerHookReplier, brokerHookTransport, brokers, type BrokerBase } from
 import { HookBrokerConfig } from '../config/hook-broker.config.ts';
 import { hookChannels, type HookSender } from './hook-channels.ts';
 
-const log = logger.named('leyyo.playbook.hook.broker');
+const log = logger.named('leyyo.playbook.hook.HookBroker');
 
 const SENDER: HookSender = { transport: 'broker' };
 

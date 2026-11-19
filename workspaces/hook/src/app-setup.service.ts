@@ -4,7 +4,7 @@ import { HookBrokerConfig } from './config/hook-broker.config.ts';
 import { PrjConfig } from './config/prj.config.ts';
 import { hookAuthPolicy } from './hooks/hook-auth.ts';
 
-const log = logger.named('leyyo.playbook.hook.setup');
+const log = logger.named('leyyo.playbook.hook.HookAppSetup');
 
 /**
  * Checks that the routes are not open outside a developer machine (`hookAuthPolicy.check`), then

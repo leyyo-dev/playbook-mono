@@ -22,7 +22,7 @@ const isAccepted = (given: string | undefined, accepted: readonly string[]): boo
   return accepted.some((a) => timingSafeEqual(digest, createHash('sha256').update(a).digest()));
 };
 
-const log = logger.named('leyyo.playbook.hook.auth');
+const log = logger.named('leyyo.playbook.hook.HookAuthPolicy');
 
 /** Who a call proves to be: a service, an operator, or nobody. */
 type HookCaller = 'service' | 'operator' | undefined;

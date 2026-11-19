@@ -96,7 +96,7 @@ interface SourcesDropped {
   readonly capped: number;
 }
 
-const log = logger.named('leyyo.playbook.hook.sources');
+const log = logger.named('leyyo.playbook.hook.SourceRegistry');
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

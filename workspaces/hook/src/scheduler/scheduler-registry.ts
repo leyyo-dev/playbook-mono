@@ -118,7 +118,7 @@ interface SchedulerDropped {
 /** The service of a scheduler that does not know its name (its announcement has an empty one). */
 const UNKNOWN_SERVICE = 'unknown';
 
-const log = logger.named('leyyo.playbook.hook.scheduler');
+const log = logger.named('leyyo.playbook.hook.SchedulerRegistry');
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

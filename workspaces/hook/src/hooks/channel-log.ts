@@ -50,7 +50,7 @@ export interface ChannelLogDropped {
   readonly groups: number;
 }
 
-const log = logger.named('leyyo.playbook.hook.channels');
+const log = logger.named('leyyo.playbook.hook.ChannelLog');
 
 /**
  * The items written to each channel, in memory: the events taken (`POST /leyyo/hooks/{channel}`)

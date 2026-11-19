@@ -4,7 +4,7 @@ import { hookChannels } from './hooks/hook-channels.ts';
 import { schedulerRegistry } from './scheduler/scheduler-registry.ts';
 import { sourceRegistry } from './sources/source-registry.ts';
 
-const log = logger.named('leyyo.playbook.hook.pruner');
+const log = logger.named('leyyo.playbook.hook.RegistryPruner');
 
 /**
  * Forgets what aged out every `REGISTRY_PRUNE_INTERVAL_MS`: the pods of the scheduler registry,
