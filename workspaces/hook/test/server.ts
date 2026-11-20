@@ -7,7 +7,9 @@ import type { HookTransport } from '@leyyo/core';
 import { httpServer } from '@leyyo/server';
 import { NodeHttpProvider } from '@leyyo/server-node';
 import {
+  ErrorWatchController,
   HooksController,
+  LoggerController,
   SchedulerJobsController,
   SchedulerRegistryController,
   SourcesController,
@@ -43,6 +45,8 @@ export async function startServer(
       SourcesController,
       SchedulerRegistryController,
       SchedulerJobsController,
+      ErrorWatchController,
+      LoggerController,
     ],
   });
   const address = await server.listen();

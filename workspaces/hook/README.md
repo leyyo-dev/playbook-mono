@@ -40,13 +40,16 @@ what its instances do (a connection opened, a job ran) and takes its commands ba
 job, pause it). The application takes the hooks of every Leyyo area, one module per area, on a
 plumbing that knows no area:
 
-| Module      | Folder           | What it does                                                                                  |
-| ----------- | ---------------- | --------------------------------------------------------------------------------------------- |
-| plumbing    | `src/hooks/`     | the routes of `/leyyo/hooks`, channels and polls (shared, broadcast), requests, auth, broker  |
-| data source | `src/sources/`   | the connections of every service and pod (`{area}.opened`, `.closed`), the secrets they share |
-| scheduler   | `src/scheduler/` | the services, pods, jobs and runs of the schedulers, and the commands queued for them         |
-| entity      | (later)          | the search documents of leyyo/entity-mono                                                     |
-| i18n        | (later)          | the texts of the services                                                                     |
+| Module      | Folder             | What it does                                                                                  |
+| ----------- | ------------------ | --------------------------------------------------------------------------------------------- |
+| plumbing    | `src/hooks/`       | the routes of `/leyyo/hooks`, channels and polls (shared, broadcast), requests, auth, broker  |
+| data source | `src/sources/`     | the connections of every service and pod (`{area}.opened`, `.closed`), the secrets they share |
+| scheduler   | `src/scheduler/`   | the services, pods, jobs and runs of the schedulers, and the commands queued for them         |
+| errors      | `src/error-watch/` | the errors the services watch (rules set at run time), what is done with each raised one      |
+| logger      | `src/logger/`      | the logger levels set on every pod, kept across restarts; the logger names the services use   |
+| maintenance | `src/maintenance/` | reserves the HTTP maintenance commands (`http.maintenance-on`, `-off`); no routes yet         |
+| entity      | (later)            | the search documents of leyyo/entity-mono                                                     |
+| i18n        | (later)            | the texts of the services                                                                     |
 
 A module registers on the plumbing with `hookChannels.onEvent(channel, handler)` and
 `hookChannels.onRequest(channel, handler)`, and queues commands with
@@ -75,6 +78,9 @@ every Kubernetes deployment, so nothing keyed by a pod may live as long as the s
 | scheduler services              | forgotten with their last pod; a new announcement declares them again                                                                |
 | scheduler runs                  | the newest `REGISTRY_MAX_RUNS` (1000)                                                                                                |
 | data-source connections         | closed: `REGISTRY_CLOSED_CONNECTION_TTL_MS` (1 hour); at most `REGISTRY_MAX_CONNECTIONS` (10 000), closed ones first                 |
+| error counts                    | `REGISTRY_MAX_ERROR_COUNTS` (10 000), one per service and error name; the least recently raised first                                |
+| error rules, logger levels      | `REGISTRY_MAX_RULES` (1000) each; a new one past it is refused (`HookLimitReachedError`, 422)                                        |
+| declared logger names           | `REGISTRY_MAX_LOGGER_NAMES` (10 000) over every service; the service that declared least recently first                              |
 
 A channel no module handles is a relay between services (one sends, another polls); a poll never
 makes a channel. A dropped group, or a broadcast cursor ahead of its channel (the channel was
@@ -116,29 +122,39 @@ kebab-case):
 - Without a `mode` (an older transport): a poll with a `group` is `shared`, one without reads by
   its `after`.
 
-Requests answered now: `sources.connections` (`{ service?, area? }`, the connections) and
-`scheduler.jobs` (`{ service? }`, the jobs). A refusal is the status and public body of the Leyyo
+Requests answered now: `sources.connections` (`{ service?, area? }`, the connections),
+`scheduler.jobs` (`{ service? }`, the jobs), `errors.watched` (`{ service }`, the whole watch
+`{ version, on, off: [] }`) and `logger.levels` (`{ service }`, the whole state
+`{ version, levels }`). A refusal is the status and public body of the Leyyo
 error, which the HTTP client revives as its class; a channel no module answers is refused with
 `HookChannelUnknownError` (404).
 
 The application's own API, not under `/leyyo/`:
 
-| Route                                                                            | What it does                                                           |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `GET /registry/sources/connections?limit=&offset=`                               | the connections by service, pod, area and name                         |
-| `POST /registry/sources/connections/filter?limit=&offset=` (`HttpFilterRequest`) | the connections that match a filter                                    |
-| `GET /registry/sources/secrets`                                                  | every secret digest with its users; `isShared` across services         |
-| `GET /registry/scheduler/services`                                               | the services: version, pods (last beat, drained), jobs                 |
-| `GET /registry/scheduler/jobs?limit=&offset=`                                    | the jobs with their control (pause, switch, stop)                      |
-| `POST /registry/scheduler/jobs/filter?limit=&offset=` (`HttpFilterRequest`)      | the jobs that match a filter                                           |
-| `GET /registry/scheduler/runs?limit=&offset=`                                    | the runs, newest first                                                 |
-| `POST /registry/scheduler/runs/filter?limit=&offset=` (`HttpFilterRequest`)      | the runs that match a filter                                           |
-| `POST /registry/scheduler/jobs/:job/trigger` (`payload?`, `isDryRun?`, `by?`)    | queues `scheduler.trigger-job` (202 `{ channel, service?, queuedAt }`) |
-| `POST /registry/scheduler/jobs/:job/pause` (`reason`, `from?`, `until?`, `by?`)  | queues `scheduler.pause-job`                                           |
-| `POST /registry/scheduler/jobs/:job/resume`, `/enable`, `/disable`               | queue `scheduler.resume-job`, `enable-job`, `disable-job`              |
-| `POST /registry/scheduler/jobs/:job/changes`, `DELETE .../changes/:changeId`     | queue `scheduler.schedule-change`, `unschedule-change`                 |
-| `POST /registry/scheduler/runs/:runId/cancel`, `/clear`                          | queue `scheduler.cancel-run`, `clear-run`                              |
-| `POST /registry/scheduler/stop-all`, `/start-all` (`service`, `reason?`, `by?`)  | queue `scheduler.stop-all`, `start-all` for one service                |
+| Route                                                                                                          | What it does                                                                                     |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET /registry/sources/connections?limit=&offset=`                                                             | the connections by service, pod, area and name                                                   |
+| `POST /registry/sources/connections/filter?limit=&offset=` (`HttpFilterRequest`)                               | the connections that match a filter                                                              |
+| `GET /registry/sources/secrets`                                                                                | every secret digest with its users; `isShared` across services                                   |
+| `GET /registry/scheduler/services`                                                                             | the services: version, pods (last beat, drained), jobs                                           |
+| `GET /registry/scheduler/jobs?limit=&offset=`                                                                  | the jobs with their control (pause, switch, stop)                                                |
+| `POST /registry/scheduler/jobs/filter?limit=&offset=` (`HttpFilterRequest`)                                    | the jobs that match a filter                                                                     |
+| `GET /registry/scheduler/runs?limit=&offset=`                                                                  | the runs, newest first                                                                           |
+| `POST /registry/scheduler/runs/filter?limit=&offset=` (`HttpFilterRequest`)                                    | the runs that match a filter                                                                     |
+| `POST /registry/scheduler/jobs/:job/trigger` (`payload?`, `isDryRun?`, `by?`)                                  | queues `scheduler.trigger-job` (202 `{ channel, service?, queuedAt }`)                           |
+| `POST /registry/scheduler/jobs/:job/pause` (`reason`, `from?`, `until?`, `by?`)                                | queues `scheduler.pause-job`                                                                     |
+| `POST /registry/scheduler/jobs/:job/resume`, `/enable`, `/disable`                                             | queue `scheduler.resume-job`, `enable-job`, `disable-job`                                        |
+| `POST /registry/scheduler/jobs/:job/changes`, `DELETE .../changes/:changeId`                                   | queue `scheduler.schedule-change`, `unschedule-change`                                           |
+| `POST /registry/scheduler/runs/:runId/cancel`, `/clear`                                                        | queue `scheduler.cancel-run`, `clear-run`                                                        |
+| `POST /registry/scheduler/stop-all`, `/start-all` (`service`, `reason?`, `by?`)                                | queue `scheduler.stop-all`, `start-all` for one service                                          |
+| `GET /registry/errors/rules`                                                                                   | the error rules, those for every service first                                                   |
+| `PUT /registry/errors/rules` (`name`, `service?`, `level?`, `alertCount?`, `alertWithinMs?`, `reason?`, `by?`) | sets a rule; a newly watched name goes down on `errors.watch-changed` (200 `{ rule, commands }`) |
+| `DELETE /registry/errors/rules?name=&service=`                                                                 | removes a rule; a name no rule watches anymore goes down as `off`                                |
+| `GET /registry/errors/counts?limit=&offset=`, `POST .../counts/filter`                                         | the counts per service and error name, the most recently raised first                            |
+| `GET /registry/logger/levels`                                                                                  | the levels set, those for every service first                                                    |
+| `PUT /registry/logger/levels` (`key`, `level`, `service?`, `until?`, `reason?`, `by?`)                         | sets a level on every pod (202 `{ level, commands }`)                                            |
+| `DELETE /registry/logger/levels?key=&service=&reason=`                                                         | removes a level from every pod                                                                   |
+| `GET /registry/logger/declared?limit=&offset=`, `POST .../declared/filter`                                     | the logger names each service declared                                                           |
 
 Lists answer `{ items, pagination }` and follow the `pag` rule: a `GET` takes only `limit` and
 `offset`; a search, conditions and a sort go in the body of `POST .../filter` (paging still in
@@ -184,13 +200,50 @@ field of the command it fills.
 ### Only the server writes the command channels
 
 The scheduler module reserves its command channels (`scheduler.trigger-job`, ...,
-`scheduler.stop-all`; `hookChannels.reserve`) when it registers: a post to one of them
+`scheduler.stop-all`; `hookChannels.reserve`) when it registers, the errors module
+`errors.watch-changed` and `errors.alerted`, the logger module `logger.levels-changed`, and the
+maintenance module `http.maintenance-on` and `http.maintenance-off` (without `HUB_SIGNING_KEY` a
+service would apply a forged one and turn off the routes of every service): a post to one of them
 (`POST /leyyo/hooks/scheduler.stop-all`) is refused with `HookChannelReservedError` (403) and a
 warning, whoever sends it, so a service cannot slip a command into the channel the others poll.
 Before (audit 3, 5.1, 2026-11-15), the server kept such a post as a relay channel and every
 service polling it ran it. Only the routes below queue commands, signed with `HUB_SIGNING_KEY`;
 the schedulers drop an unsigned one when they hold `HUB_VERIFY_KEY`. A module that writes
 commands of its own reserves their channels the same way.
+
+### The errors module (card 23)
+
+A service joins with the errors area of `@leyyo/app-hub` (`hubAreas.errors()`,
+`HUB_ERRORS_CAN_WATCH=true`). An operator sets a rule for an error's FQN, a `prefix.*` or `*`, for
+one service or for every service (`PUT /registry/errors/rules`): the services watch it from then
+on, every pod at once (`errors.watch-changed`), and a pod that starts asks for the whole watch of
+its service (`errors.watched`). Nothing is deployed. On each `errors.raised` the server:
+
+- counts it per service and name (a folded message of a pod, `HUB_ERRORS_WINDOW_MS`, counts as its
+  `count`), with the first and last time, the pods, the last message and params;
+- logs it at the level of the rule that matches it best (the service's own before one for every
+  service; the name, then the longest `prefix.*`, then `*`): `error`, `warn` (the default),
+  `info`, `debug`, or `silent` to only count it; `info` without a rule;
+- with `alertCount` and `alertWithinMs`, writes `errors.alerted` once that many errors of a
+  service and name came within the time (one alert per window), for a notifier or the panel to
+  poll (`GET /leyyo/hooks/errors.alerted`) and logs it at `error`.
+
+A rule removed for every service turns its name off everywhere, then on again for the services
+that keep a rule of their own for it; the versions are the time in ms (or one more), so they go on
+above the old ones after a restart of the server.
+
+### The logger module (card 24)
+
+A service joins with the logger area of `@leyyo/app-hub` fed into `@leyyo/log-levels`
+(`logLevels.install()`, `hubAreas.logger(logLevels)`, `HUB_LOGGER_CAN_SET_LEVELS=true`). An
+operator sets a level for a class (its logger name, an FQN) or a namespace (`prefix.*`), on every
+pod of one service or of every service, optionally until a time (`PUT /registry/logger/levels`).
+It goes down at once on `logger.levels-changed`, and a pod that starts takes the whole state of
+its service on `logger.levels` (`HUB_LOGGER_SHOULD_FETCH_ON_START`, on by default), so the level
+holds across restarts. When its `until` comes the server removes it on every pod (a timer of its
+own, and the pruner). A service's own level wins over one for every service on its pods; removing
+it sends the one for every service back. The server keeps the levels in memory like the
+scheduler module: a restart of the server forgets them (todo [3]).
 
 ### Why its FQNs start with `leyyo.`
 
@@ -219,8 +272,9 @@ registry API too (it shows digests and queues commands).
 
 The services send their events with `HOOK_TOKENS`; every service holds one, so they never queue
 commands. Only an operator credential (the panel) passes the routes that queue a command
-(`HookOperatorAuth`: every route of `SchedulerJobsController`, and `cancel`, `clear`, `stop-all`,
-`start-all` of `SchedulerRegistryController`); a service token gets 401 there (audit 3, 5.1,
+(`HookOperatorAuth`: every route of `SchedulerJobsController`, `cancel`, `clear`, `stop-all`,
+`start-all` of `SchedulerRegistryController`, and the `PUT` and `DELETE` routes of the error rules
+and the logger levels); a service token gets 401 there (audit 3, 5.1,
 2026-11-15). An operator credential passes the other routes too. Outside a developer machine the
 start warns when no operator credential is set, since every command route then answers 401.
 
@@ -281,6 +335,9 @@ catalog).
 | `REGISTRY_MAX_RUNS`                 | `1000`          | scheduler runs kept                                         |
 | `REGISTRY_CLOSED_CONNECTION_TTL_MS` | `3600000`       | a closed connection is forgotten after this                 |
 | `REGISTRY_MAX_CONNECTIONS`          | `10000`         | connections kept                                            |
+| `REGISTRY_MAX_ERROR_COUNTS`         | `10000`         | error counts kept, per service and name                     |
+| `REGISTRY_MAX_RULES`                | `1000`          | error rules and logger levels kept, each                    |
+| `REGISTRY_MAX_LOGGER_NAMES`         | `10000`         | declared logger names kept over every service               |
 | `REGISTRY_PRUNE_INTERVAL_MS`        | `60000`         | how often the pruner runs                                   |
 | `HOOK_BROKER_DRIVER`                | `none`          | `none`, `nats` or `rabbitmq`                                |
 | `HOOK_BROKER_GROUP`                 | `playbook-hook` | the first part of the server's consumer groups              |

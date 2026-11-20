@@ -21,6 +21,21 @@ export class RegistryConfig {
   @Field('leyyo.core.Integer') closedConnectionTtlMs = 3_600_000;
   /** `REGISTRY_MAX_CONNECTIONS`: connections kept; the oldest closed ones go first, then the oldest open ones. */
   @Field('leyyo.core.Integer') maxConnections = 10_000;
+  /**
+   * `REGISTRY_MAX_ERROR_COUNTS`: counts of raised errors kept, one per service and error name; the
+   * least recently raised go first.
+   */
+  @Field('leyyo.core.Integer') maxErrorCounts = 10_000;
+  /**
+   * `REGISTRY_MAX_RULES`: rules an operator may set per module (the watched errors, the logger
+   * levels); a new one past it is refused (`HookLimitReachedError`), a change of a kept one never.
+   */
+  @Field('leyyo.core.Integer') maxRules = 1000;
+  /**
+   * `REGISTRY_MAX_LOGGER_NAMES`: logger names kept from `logger.declared`, over every service; the
+   * service that declared least recently goes first.
+   */
+  @Field('leyyo.core.Integer') maxLoggerNames = 10_000;
   /** `REGISTRY_PRUNE_INTERVAL_MS`: how often the registries and the channels forget what aged out (1 minute). */
   @Field('leyyo.core.Integer') pruneIntervalMs = 60_000;
 }

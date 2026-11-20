@@ -2,6 +2,8 @@
 // lists): their texts are under these FQNs, and they are `literal` stereotypes.
 import { defineLiteral } from '@leyyo/core';
 import { FQN } from './namespace.ts';
+import { ErrorRuleLevelItems } from './error-watch/error-rule-level.ts';
 import { HookBrokerDriverItems } from './hook-broker-driver.ts';
 
 defineLiteral(HookBrokerDriverItems, FQN.of('HookBrokerDriver'));
+defineLiteral(ErrorRuleLevelItems, FQN.of('ErrorRuleLevel'));

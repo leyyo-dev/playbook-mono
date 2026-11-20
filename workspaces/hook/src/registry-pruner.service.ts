@@ -1,6 +1,7 @@
 import { config, Injectable, logger, OnReady, OnShutdown } from '@leyyo/core';
 import { RegistryConfig } from './config/registry.config.ts';
 import { hookChannels } from './hooks/hook-channels.ts';
+import { loggerRegistry } from './logger/logger-registry.ts';
 import { schedulerRegistry } from './scheduler/scheduler-registry.ts';
 import { sourceRegistry } from './sources/source-registry.ts';
 
@@ -8,7 +9,8 @@ const log = logger.named('leyyo.playbook.hook.RegistryPruner');
 
 /**
  * Forgets what aged out every `REGISTRY_PRUNE_INTERVAL_MS`: the pods of the scheduler registry,
- * the closed connections of the source registry and the idle groups of the channels. The reads
+ * the closed connections of the source registry, the idle groups of the channels and the logger
+ * levels whose `until` came. The reads
  * prune too, so the timer only keeps memory down while nobody reads. The timer does not keep the
  * process alive (`unref`) and stops at shutdown.
  */
@@ -41,6 +43,10 @@ export class RegistryPruner {
     } catch (e) {
       log.warn('pruning failed', e);
     }
+    // A level whose `until` came is removed on the pods; its own timer does it too.
+    loggerRegistry.expire().catch((e: unknown) => {
+      log.warn('expiring logger levels failed', e);
+    });
   }
 
   /** Stops the timer. */
