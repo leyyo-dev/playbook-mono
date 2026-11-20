@@ -1,5 +1,5 @@
 import { Config, Field, Secret } from '@leyyo/core';
-import { FQN } from '../fqn.ts';
+import { FQN } from '../namespace.ts';
 
 /**
  * The hook routes (`HOOK_*`): who may call them (the services with `HOOK_TOKENS` /

@@ -1,5 +1,5 @@
 import { BadRequestError, ErrorDef } from '@leyyo/core';
-import { FQN } from '../../fqn.ts';
+import { FQN } from '../../namespace.ts';
 
 /** A path names no hook channel (`{area}.{event}` in kebab-case); params `{ channel }`. */
 @ErrorDef({

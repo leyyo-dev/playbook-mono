@@ -9,7 +9,7 @@ import {
 } from '@leyyo/core';
 import { HTTP_REQUEST } from '@leyyo/server';
 import { OrdersConfig } from '../config/orders.config.ts';
-import { FQN } from '../fqn.ts';
+import { FQN } from '../namespace.ts';
 
 /** The digest of a key: equal lengths for `timingSafeEqual`, and no length leaks. */
 const digestOf = (key: string): Buffer => createHash('sha256').update(key).digest();

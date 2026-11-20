@@ -1,5 +1,5 @@
 import { Config, Field, Secret } from '@leyyo/core';
-import { FQN } from '../fqn.ts';
+import { FQN } from '../namespace.ts';
 
 /** Who may call the orders routes (`ORDERS_*`). */
 @Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })

@@ -1,5 +1,5 @@
 import { Config, Field } from '@leyyo/core';
-import { FQN } from '../fqn.ts';
+import { FQN } from '../namespace.ts';
 import type { HookBrokerDriver } from '../hook-broker-driver.ts';
 
 /**

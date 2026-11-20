@@ -17,7 +17,7 @@ start) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a 
 
 English, JSDoc on every export, `.ts` extensions in relative imports, `import type`, full
 strictness, no `any`, standard TC39 decorators, `@leyyo/core` imported first. FQNs come from each
-application's `src/fqn.ts` (`FQN.of('X')`): the applications use the scope
+application's `src/namespace.ts` (`FQN.of('X')`): the applications use the scope
 `leyyo.playbook.<role>` (`leyyo.playbook.hook`), so they may serve Leyyo's own contracts under
 `/leyyo/` where they are their other side.
 

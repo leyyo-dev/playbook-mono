@@ -1,5 +1,5 @@
 import { ErrorDef, UnauthorizedError, type HubRefusal } from '@leyyo/core';
-import { FQN } from '../../fqn.ts';
+import { FQN } from '../../namespace.ts';
 
 /**
  * What a service sent up is not signed with `HUB_REPORT_KEY` as the server expects; params

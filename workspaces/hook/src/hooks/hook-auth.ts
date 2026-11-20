@@ -10,7 +10,7 @@ import {
 } from '@leyyo/core';
 import { HTTP_REQUEST } from '@leyyo/server';
 import { HookConfig } from '../config/hook.config.ts';
-import { FQN } from '../fqn.ts';
+import { FQN } from '../namespace.ts';
 
 /** Whether a given value equals one of the accepted ones, in constant time per value. */
 const isAccepted = (given: string | undefined, accepted: readonly string[]): boolean => {

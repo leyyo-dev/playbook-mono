@@ -1,5 +1,5 @@
 import { Config, Field } from '@leyyo/core';
-import { FQN } from '../fqn.ts';
+import { FQN } from '../namespace.ts';
 
 /**
  * How much the registries keep (`REGISTRY_*`): pod names change on every deployment, so the pods,
