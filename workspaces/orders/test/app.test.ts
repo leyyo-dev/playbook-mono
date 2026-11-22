@@ -82,13 +82,13 @@ const place = (apiKey: string, key: string, body: Json): Promise<HttpReply> =>
     body,
   });
 
-describe('[1.1] the OpenAPI document', () => {
-  test('[1.1.1] is served with Swagger UI next to it', async () => {
+describe('the OpenAPI document', () => {
+  test('[playbook-t113] is served with Swagger UI next to it', async () => {
     assert.equal((await docOf())['openapi'], '3.1.0');
     assert.equal((await send({ method: 'GET', path: '/infra/openapi' })).status, 200);
   });
 
-  test('[1.1.2] every parameter, body and answer has a sample that follows its rules', async () => {
+  test('[playbook-t114] every parameter, body and answer has a sample that follows its rules', async () => {
     const paths = await pathsOf();
     const create = paths['/playbook-orders/orders']?.['post'] ?? {};
     const body = exampleOf(create['requestBody']);
@@ -111,7 +111,7 @@ describe('[1.1] the OpenAPI document', () => {
     assert.notEqual(order['id'], (order['lines'] as Json[])[0]?.['productId']);
   });
 
-  test('[1.1.3] the samples of a request are a request the server takes', async () => {
+  test('[playbook-t115] the samples of a request are a request the server takes', async () => {
     const create = (await pathsOf())['/playbook-orders/orders']?.['post'] ?? {};
     const [key] = create['parameters'] as Json[];
     const reply = await place(
@@ -130,8 +130,8 @@ describe('[1.1] the OpenAPI document', () => {
   });
 });
 
-describe('[1.2] the customers of the orders', () => {
-  test('[1.2.1] without a key of ORDERS_API_KEYS every orders route answers 401', async () => {
+describe('the customers of the orders', () => {
+  test('[playbook-t116] without a key of ORDERS_API_KEYS every orders route answers 401', async () => {
     assert.equal((await send({ method: 'GET', path: '/orders' })).status, 401);
     const wrong = await send({ method: 'GET', path: '/orders', headers: { 'api-key': 'wrong' } });
     assert.equal(wrong.status, 401);
@@ -142,7 +142,7 @@ describe('[1.2] the customers of the orders', () => {
     assert.equal((await send({ method: 'GET', path: '/infra/openapi.json' })).status, 200);
   });
 
-  test('[1.2.2] a customer lists and reads only its own orders', async () => {
+  test('[playbook-t117] a customer lists and reads only its own orders', async () => {
     const mine = jsonOf(await place(JURGEN_KEY, crypto.randomUUID(), await orderOf(JURGEN)));
     const listOf = async (apiKey: string): Promise<string[]> =>
       (
@@ -162,7 +162,7 @@ describe('[1.2] the customers of the orders', () => {
     assert.equal((await read(ZOFIA_KEY)).status, 404);
   });
 
-  test('[1.2.3] an idempotency key is the customer’s own and holds one order', async () => {
+  test('[playbook-t118] an idempotency key is the customer’s own and holds one order', async () => {
     const key = crypto.randomUUID();
     const first = await place(ZOFIA_KEY, key, await orderOf(ZOFIA));
     assert.equal(first.status, 201);
@@ -181,7 +181,7 @@ describe('[1.2] the customers of the orders', () => {
   });
 });
 
-describe('[1.3] the list of the orders follows pag', () => {
+describe('the list of the orders follows pag', () => {
   /** A list call of Jürgen; the body makes it `POST /orders/filter`. */
   const list = (path: string, body?: Json): Promise<HttpReply> =>
     send({
@@ -191,7 +191,7 @@ describe('[1.3] the list of the orders follows pag', () => {
       ...(body === undefined ? {} : { body }),
     });
 
-  test('[1.3.1] GET takes only the paging; the filters go to POST /orders/filter', async () => {
+  test('[playbook-t119] GET takes only the paging; the filters go to POST /orders/filter', async () => {
     // A gift sent to the branch in Reykjavík: no other order goes there.
     const gift = await orderOf(JURGEN, { address: addressIn('reykjavik'), note: 'filter' });
     await place(JURGEN_KEY, crypto.randomUUID(), gift);
@@ -210,7 +210,7 @@ describe('[1.3] the list of the orders follows pag', () => {
     testMatch.like((jsonOf(found)['items'] as Json[])[0]?.['address'], { city: 'Reykjavík' });
   });
 
-  test('[1.3.2] a field or an operator the list does not take is a 400', async () => {
+  test('[playbook-t120] a field or an operator the list does not take is a 400', async () => {
     const refused = await list('/orders/filter', {
       where: [{ name: 'paymentToken', op: 'eq', values: ['x'] }],
     });

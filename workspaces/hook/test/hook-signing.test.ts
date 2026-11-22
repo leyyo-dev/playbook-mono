@@ -27,8 +27,8 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[13.1] signing on the hook server', () => {
-  test('[13.1.1] a command is written signed with the Ed25519 key; its public key alone opens it', async () => {
+describe('signing on the hook server', () => {
+  test('[playbook-t58] a command is written signed with the Ed25519 key; its public key alone opens it', async () => {
     const written: unknown[] = [];
     const remove = hookChannels.addWriter((_channel, data) => {
       written.push(data);
@@ -49,7 +49,7 @@ describe('[13.1] signing on the hook server', () => {
     });
   });
 
-  test('[13.1.2] an event not signed with HUB_REPORT_KEY is refused; a signed one reaches the handlers without its signature', async () => {
+  test('[playbook-t59] an event not signed with HUB_REPORT_KEY is refused; a signed one reaches the handlers without its signature', async () => {
     const taken: unknown[] = [];
     hookChannels.onEvent('demo.reported', (data) => {
       taken.push(data);
@@ -65,7 +65,7 @@ describe('[13.1] signing on the hook server', () => {
     testMatch.same(taken, [{ n: 2 }]);
   });
 
-  test('[13.1.3] the answer of a request is signed when it is an object', async () => {
+  test('[playbook-t60] the answer of a request is signed when it is an object', async () => {
     hookChannels.onRequest('demo.state', () => ({ version: 3 }));
     const answer = await hookChannels.answer(
       'demo.state',

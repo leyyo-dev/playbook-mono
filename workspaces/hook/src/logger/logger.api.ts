@@ -1,4 +1,4 @@
-import { Field, Input, type LogLevel } from '@leyyo/core';
+import { Field, Fqn, Input, type LogLevel } from '@leyyo/core';
 import type { HttpList } from '@leyyo/common-http';
 import {
   Body,
@@ -13,8 +13,10 @@ import {
   Status,
 } from '@leyyo/common-http';
 import type { DeclaredLoggers, LoggerLevel, LoggerLevelChange } from './logger-registry.ts';
+import { FQN } from '../namespace.ts';
 
 /** Sets the level of a class or a namespace on every pod of a service, or of every service. */
+@Fqn(FQN)
 export class SetLoggerLevelInput {
   /** A logger name (a class's FQN), a `prefix.*` (a namespace) or `*`. */
   @Body() @Field('leyyo.core.PlainText') key!: string;
@@ -31,6 +33,7 @@ export class SetLoggerLevelInput {
 }
 
 /** Removes a level, in the query (`?key=&service=&reason=`): a `DELETE` has no body. */
+@Fqn(FQN)
 export class RemoveLoggerLevelInput {
   @Field('leyyo.core.PlainText') key!: string;
   @Field('leyyo.core.PlainText | undefined') service?: string;
@@ -43,6 +46,7 @@ export class RemoveLoggerLevelInput {
  * that starts (`logger.levels`), so it holds across restarts until it is removed or its `until`
  * comes. Lists follow the `pag` rule.
  */
+@Fqn('leyyo.playbook.hook.logger.LoggerApi')
 @HttpApi('/registry/logger')
 export class LoggerApi {
   /** The levels set, those for every service first. Not paged. */

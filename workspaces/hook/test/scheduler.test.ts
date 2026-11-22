@@ -79,8 +79,8 @@ afterAll(async () => {
 const service = (): SchedulerService | undefined =>
   schedulerRegistry.services().find((s) => s.service !== 'unknown');
 
-describe('[7.1] the scheduler module', () => {
-  test('[7.1.1] scheduler.announced registers the service, its pod and its jobs', async () => {
+describe('the scheduler module', () => {
+  test('[playbook-t96] scheduler.announced registers the service, its pod and its jobs', async () => {
     await until(() => service() !== undefined);
     const announced = service();
     assert.equal(announced?.pods.length, 1);
@@ -89,7 +89,7 @@ describe('[7.1] the scheduler module', () => {
     ]);
   });
 
-  test('[7.1.2] a trigger queued through the API runs, and its run comes back', async () => {
+  test('[playbook-t97] a trigger queued through the API runs, and its run comes back', async () => {
     const queued = await server
       .client()
       .post<QueuedCommand>('/registry/scheduler/jobs/InvoiceScheduler/trigger', {
@@ -107,7 +107,7 @@ describe('[7.1] the scheduler module', () => {
     });
   });
 
-  test('[7.1.3] a pause queued through the API comes back as the job control', async () => {
+  test('[playbook-t98] a pause queued through the API comes back as the job control', async () => {
     await server
       .client()
       .post('/registry/scheduler/jobs/InvoiceScheduler/pause', { reason: 'maintenance' });
@@ -115,7 +115,7 @@ describe('[7.1] the scheduler module', () => {
     testMatch.like(schedulerRegistry.jobs()[0]?.control?.pause, { reason: 'maintenance' });
   });
 
-  test('[7.1.4] scheduler.jobs answers the jobs of a service', async () => {
+  test('[playbook-t99] scheduler.jobs answers the jobs of a service', async () => {
     const jobs = await server
       .transport('panel')
       .request<{ job: string }[]>('scheduler.jobs', { service: service()?.service });
@@ -125,7 +125,7 @@ describe('[7.1] the scheduler module', () => {
     );
   });
 
-  test('[7.1.5] the runs are listed newest first, a page at a time', async () => {
+  test('[playbook-t100] the runs are listed newest first, a page at a time', async () => {
     const page = (
       await server
         .client()
@@ -157,7 +157,7 @@ describe('[7.1] the scheduler module', () => {
     );
   });
 
-  test('[7.1.6] scheduler.drained marks the pod drained', async () => {
+  test('[playbook-t101] scheduler.drained marks the pod drained', async () => {
     await scheduler.drain();
     await until(() => service()?.pods[0]?.drainedAt !== undefined);
     testMatch.same(service()?.pods[0]?.runIds, []);
@@ -172,7 +172,7 @@ const written = <T>(channel: string): T[] =>
 // (`systemInfo.serviceName`, B); `orders` (A) is another service. A command for A is queued with
 // its target, consumed by this scheduler and skipped. Commands are consumed in their order, so
 // once a later command for B has run, the one for A before it was seen and skipped.
-describe('[7.2] commands name their target service', () => {
+describe('commands name their target service', () => {
   const own = systemInfo.serviceName ?? '';
 
   beforeAll(async () => {
@@ -192,7 +192,7 @@ describe('[7.2] commands name their target service', () => {
     await scheduler.drain();
   });
 
-  test('[7.2.1] a trigger for another service is queued with it and skipped by this one', async () => {
+  test('[playbook-t102] a trigger for another service is queued with it and skipped by this one', async () => {
     const path = '/registry/scheduler/jobs/InvoiceScheduler/trigger';
     const other = await server.client().post<QueuedCommand>(path, { service: 'orders', by: 'a' });
     testMatch.like(other.body, { channel: 'scheduler.trigger-job', service: 'orders' });
@@ -208,7 +208,7 @@ describe('[7.2] commands name their target service', () => {
     assert.equal(triggeredBy('a'), 0);
   });
 
-  test('[7.2.2] stop-all requires its service, and stops only the jobs of that service', async () => {
+  test('[playbook-t103] stop-all requires its service, and stops only the jobs of that service', async () => {
     await assert.rejects(
       server.client().post('/registry/scheduler/stop-all', { reason: 'everything' }),
       UnprocessableContentError,
@@ -228,7 +228,7 @@ describe('[7.2] commands name their target service', () => {
     testMatch.same(actions(), ['stopped:b', 'started:']);
   });
 
-  test('[7.2.3] without a service, the server targets the service it knows has the job or the run; a trigger without one is refused', async () => {
+  test('[playbook-t104] without a service, the server targets the service it knows has the job or the run; a trigger without one is refused', async () => {
     const trigger = await server
       .client()
       .post<QueuedCommand>('/registry/scheduler/jobs/InvoiceScheduler/trigger', {});
@@ -252,8 +252,8 @@ describe('[7.2] commands name their target service', () => {
   });
 });
 
-describe('[7.3] malformed announcements', () => {
-  test('[7.3.1] jobs that are not objects with a name are left out; the call does not fail', async () => {
+describe('malformed announcements', () => {
+  test('[playbook-t105] jobs that are not objects with a name are left out; the call does not fail', async () => {
     await hookChannels.take(
       'scheduler.announced',
       {

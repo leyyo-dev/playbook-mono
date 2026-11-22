@@ -55,8 +55,8 @@ afterAll(async () => {
   }
 });
 
-describe('[10.1] the application', () => {
-  test('[10.1.1] runs its lifecycle without starting a scheduler', () => {
+describe('the application', () => {
+  test('[playbook-t23] runs its lifecycle without starting a scheduler', () => {
     assert.equal(lifecycle.state, 'running');
     assert.equal(scheduler.isConfigured, false);
     assert.ok(
@@ -69,7 +69,7 @@ describe('[10.1] the application', () => {
     );
   });
 
-  test('[10.1.2] starts the pruner of the registries when it gets ready', () => {
+  test('[playbook-t24] starts the pruner of the registries when it gets ready', () => {
     assert.ok(
       lifecycle.reports
         .map((r) => `${r.target}.${r.member}`)

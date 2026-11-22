@@ -84,8 +84,8 @@ const app = vitestKit.useTestApp({
   overrides: [{ key: OrderStore, provider: { useValue: store } }],
 });
 
-describe('[4.1] the order store replaced through overrides', () => {
-  test('[4.1.1] the controller serves the orders of the fake store', async () => {
+describe('the order store replaced through overrides', () => {
+  test('[playbook-t121] the controller serves the orders of the fake store', async () => {
     assert.equal(app().get(OrderStore), store);
     const reply = await app().inject({
       method: 'GET',
@@ -101,7 +101,7 @@ describe('[4.1] the order store replaced through overrides', () => {
     assert.ok(items.length > 0 && items.every((i) => i.status === 'paid'));
   });
 
-  test('[4.1.2] app.call runs a handler through its checks without a server', async () => {
+  test('[playbook-t122] app.call runs a handler through its checks without a server', async () => {
     const input = { orderId: seeded.order.id };
     // No HTTP request, so no Api-Key: @OrdersAuth refuses the call as it would refuse a request.
     testKit.assertFailure(await app().call(OrdersController, 'one', input), UnauthorizedError);
@@ -124,7 +124,7 @@ describe('[4.1] the order store replaced through overrides', () => {
     testMatch.like(outcome.body, { id: seeded.order.id, status: 'paid' });
   });
 
-  test('[4.1.3] an order placed through the controller reaches the fake', async () => {
+  test('[playbook-t123] an order placed through the controller reaches the fake', async () => {
     const reply = await app().inject({
       method: 'POST',
       path: '/playbook-orders/orders',

@@ -11,8 +11,8 @@ const limits = {
   groupIdleMs: 1_000,
 };
 
-describe('[9.1] ChannelLog', () => {
-  test('[9.1.1] keeps the newest items of a channel and gives a poll at most maxPollItems', () => {
+describe('ChannelLog', () => {
+  test('[playbook-t30] keeps the newest items of a channel and gives a poll at most maxPollItems', () => {
     const log = new ChannelLog();
     for (const n of [1, 2, 3, 4, 5]) {
       log.append('demo.x', n, limits);
@@ -26,7 +26,7 @@ describe('[9.1] ChannelLog', () => {
     testMatch.same(log.channels(), { 'demo.x': 3 });
   });
 
-  test('[9.1.2] a malformed cursor reads from the start; a cursor at the end gives nothing', () => {
+  test('[playbook-t31] a malformed cursor reads from the start; a cursor at the end gives nothing', () => {
     const log = new ChannelLog();
     log.append('demo.x', 'a', limits);
     testMatch.same(log.read('demo.x', { by: 'cursor', after: 'nope' }, limits).items, ['a']);
@@ -36,7 +36,7 @@ describe('[9.1] ChannelLog', () => {
     });
   });
 
-  test('[9.1.3] a shared group starts at the oldest item and reads each item once', () => {
+  test('[playbook-t32] a shared group starts at the oldest item and reads each item once', () => {
     const log = new ChannelLog();
     for (const n of [1, 2, 3]) {
       log.append('demo.x', n, limits);
@@ -47,12 +47,12 @@ describe('[9.1] ChannelLog', () => {
   });
 });
 
-describe('[9.2] ChannelLog bounds', () => {
+describe('ChannelLog bounds', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  test('[9.2.1] keeps at most maxRelayChannels relay channels, dropping the least recently written', () => {
+  test('[playbook-t33] keeps at most maxRelayChannels relay channels, dropping the least recently written', () => {
     const log = new ChannelLog();
     log.append('scheduler.trigger-job', 'own', limits);
     for (let n = 0; n < 50; n++) {
@@ -69,7 +69,7 @@ describe('[9.2] ChannelLog bounds', () => {
     assert.equal(log.dropped.channels, 49);
   });
 
-  test('[9.2.2] a poll never makes a channel, by cursor or by group', () => {
+  test('[playbook-t34] a poll never makes a channel, by cursor or by group', () => {
     const log = new ChannelLog();
     for (let n = 0; n < 50; n++) {
       log.read(`demo.poll-${String(n)}`, { by: 'cursor' }, limits);
@@ -78,7 +78,7 @@ describe('[9.2] ChannelLog bounds', () => {
     testMatch.same(log.channels(), {});
   });
 
-  test('[9.2.3] keeps at most maxGroups groups per channel, dropping the least recently polled', () => {
+  test('[playbook-t35] keeps at most maxGroups groups per channel, dropping the least recently polled', () => {
     const log = new ChannelLog();
     log.append('demo.x', 1, limits);
     for (let n = 0; n < 50; n++) {
@@ -90,7 +90,7 @@ describe('[9.2] ChannelLog bounds', () => {
     testMatch.same(log.read('demo.x', { by: 'group', group: 'g-0' }, limits).items, [1]);
   });
 
-  test('[9.2.4] drops a group not polled for groupIdleMs, on a poll of its channel and on prune', () => {
+  test('[playbook-t36] drops a group not polled for groupIdleMs, on a poll of its channel and on prune', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const log = new ChannelLog();
     log.append('demo.x', 1, limits);
@@ -106,7 +106,7 @@ describe('[9.2] ChannelLog bounds', () => {
     assert.equal(log.dropped.groups, 2);
   });
 
-  test('[9.2.5] a cursor ahead of the channel reads from the start', () => {
+  test('[playbook-t37] a cursor ahead of the channel reads from the start', () => {
     const log = new ChannelLog();
     log.append('demo.x', 'a', limits);
     testMatch.same(log.read('demo.x', { by: 'cursor', after: '500' }, limits), {

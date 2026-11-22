@@ -9,8 +9,8 @@ const portTaken = (): Error =>
     sensitive: { code: 'EADDRINUSE' },
   });
 
-describe('[3.1] the shared test helpers', () => {
-  test('[3.1.1] runEach runs every step when one fails, then throws the first failure', async () => {
+describe('the shared test helpers', () => {
+  test('[playbook-t124] runEach runs every step when one fails, then throws the first failure', async () => {
     const ran: number[] = [];
     const first = new Error('first');
     await assert.rejects(
@@ -35,7 +35,7 @@ describe('[3.1] the shared test helpers', () => {
     testMatch.same(ran, [1, 2, 3]);
   });
 
-  test('[3.1.2] startOnFreePort tries another port when the port was taken in between', async () => {
+  test('[playbook-t125] startOnFreePort tries another port when the port was taken in between', async () => {
     const ports: number[] = [];
     let resets = 0;
     const port = await startOnFreePort(
@@ -52,7 +52,7 @@ describe('[3.1] the shared test helpers', () => {
     assert.equal(resets, 2);
   });
 
-  test('[3.1.3] startOnFreePort throws any other failure at once, and gives up after its attempts', async () => {
+  test('[playbook-t126] startOnFreePort throws any other failure at once, and gives up after its attempts', async () => {
     const other = new Error('config');
     await assert.rejects(
       startOnFreePort(

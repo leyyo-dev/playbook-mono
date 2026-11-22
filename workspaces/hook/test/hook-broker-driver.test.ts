@@ -8,8 +8,8 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
 const texts = en as Record<string, Record<string, string> | undefined>;
 
-describe('[1.1] HookBrokerDriver', () => {
-  test('[1.1.1] has its FQN and a text per value', () => {
+describe('HookBrokerDriver', () => {
+  test('[playbook-t52] has its FQN and a text per value', () => {
     assert.equal(getFqn(HookBrokerDriverItems), 'leyyo.playbook.hook.HookBrokerDriver');
     testMatch.same(
       Object.keys(texts['leyyo.playbook.hook.HookBrokerDriver'] ?? {}).sort(),

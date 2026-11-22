@@ -1,0 +1,685 @@
+{
+  "version": 1,
+  "package": {
+    "name": "@leyyo/playbook-hook",
+    "version": "2.0.7"
+  },
+  "packages": {
+    "leyyo.scheduler": "@leyyo/scheduler"
+  },
+  "versions": {
+    "@leyyo/scheduler": "2.0.13"
+  },
+  "merged": true,
+  "types": {
+    "leyyo.playbook.hook.ChannelLogDropped": {
+      "fields": {
+        "channels": {
+          "type": "number"
+        },
+        "groups": {
+          "type": "number"
+        }
+      }
+    },
+    "leyyo.playbook.hook.ChannelLogLimits": {
+      "fields": {
+        "retention": {
+          "type": "number"
+        },
+        "maxPollItems": {
+          "type": "number"
+        },
+        "maxRelayChannels": {
+          "type": "number"
+        },
+        "maxGroups": {
+          "type": "number"
+        },
+        "groupIdleMs": {
+          "type": "number"
+        }
+      }
+    },
+    "leyyo.playbook.hook.ChannelRead": {
+      "alias": "leyyo.playbook.hook.ChannelReadByCursor | leyyo.playbook.hook.ChannelReadByGroup"
+    },
+    "leyyo.playbook.hook.ChannelReadByCursor": {
+      "fields": {
+        "by": {
+          "type": "'cursor'"
+        },
+        "after": {
+          "type": "string | undefined"
+        }
+      }
+    },
+    "leyyo.playbook.hook.ChannelReadByGroup": {
+      "fields": {
+        "by": {
+          "type": "'group'"
+        },
+        "group": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.playbook.hook.DeclaredLoggers": {
+      "fields": {
+        "service": {
+          "type": "string"
+        },
+        "loggers": {
+          "type": "string[]"
+        },
+        "declaredAt": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.playbook.hook.DigestUser": {
+      "fields": {
+        "service": {
+          "type": "string"
+        },
+        "pod": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.playbook.hook.ErrorAlertRule": {
+      "fields": {
+        "count": {
+          "type": "number"
+        },
+        "withinMs": {
+          "type": "number"
+        }
+      }
+    },
+    "leyyo.playbook.hook.ErrorCount": {
+      "fields": {
+        "service": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "count": {
+          "type": "number"
+        },
+        "messages": {
+          "type": "number"
+        },
+        "firstAt": {
+          "type": "string"
+        },
+        "lastAt": {
+          "type": "string"
+        },
+        "pods": {
+          "type": "string[]"
+        },
+        "last": {
+          "type": "Record<string, unknown>"
+        },
+        "rule": {
+          "type": "string | undefined"
+        },
+        "alertedAt": {
+          "type": "string | undefined"
+        }
+      }
+    },
+    "leyyo.playbook.hook.ErrorRule": {
+      "fields": {
+        "name": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string | undefined"
+        },
+        "level": {
+          "type": "leyyo.playbook.hook.ErrorRuleLevel"
+        },
+        "alert": {
+          "type": "leyyo.playbook.hook.ErrorAlertRule | undefined"
+        },
+        "reason": {
+          "type": "string | undefined"
+        },
+        "by": {
+          "type": "string | undefined"
+        },
+        "changedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.playbook.hook.ErrorRuleChange": {
+      "fields": {
+        "rule": {
+          "type": "leyyo.playbook.hook.ErrorRule | undefined"
+        },
+        "commands": {
+          "type": "leyyo.playbook.hook.ErrorWatchCommand[]"
+        }
+      }
+    },
+    "leyyo.playbook.hook.ErrorWatchCommand": {
+      "fields": {
+        "channel": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string | undefined"
+        },
+        "version": {
+          "type": "number"
+        },
+        "on": {
+          "type": "string[]"
+        },
+        "off": {
+          "type": "string[]"
+        },
+        "queuedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.playbook.hook.HookSender": {
+      "fields": {
+        "transport": {
+          "type": "'http' | 'broker'"
+        }
+      }
+    },
+    "leyyo.playbook.hook.LoggerLevel": {
+      "fields": {
+        "key": {
+          "type": "string"
+        },
+        "level": {
+          "type": "leyyo.core.LogLevel"
+        },
+        "service": {
+          "type": "string | undefined"
+        },
+        "until": {
+          "type": "string | undefined"
+        },
+        "reason": {
+          "type": "string | undefined"
+        },
+        "by": {
+          "type": "string | undefined"
+        },
+        "setAt": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.playbook.hook.LoggerLevelChange": {
+      "fields": {
+        "level": {
+          "type": "leyyo.playbook.hook.LoggerLevel | undefined"
+        },
+        "commands": {
+          "type": "leyyo.playbook.hook.LoggerLevelsCommand[]"
+        }
+      }
+    },
+    "leyyo.playbook.hook.LoggerLevelsCommand": {
+      "fields": {
+        "channel": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string | undefined"
+        },
+        "version": {
+          "type": "number"
+        },
+        "levels": {
+          "type": "Record<string, leyyo.core.LogLevel | null>"
+        },
+        "reason": {
+          "type": "string | undefined"
+        },
+        "queuedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.playbook.hook.QueuedCommand": {
+      "fields": {
+        "channel": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string | undefined"
+        },
+        "queuedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.playbook.hook.SchedulerJob": {
+      "extends": [
+        "leyyo.scheduler.JobDeclaration"
+      ],
+      "fields": {
+        "service": {
+          "type": "string"
+        },
+        "control": {
+          "type": "leyyo.scheduler.JobControl | undefined"
+        },
+        "controlChangedAt": {
+          "type": "string | undefined"
+        }
+      }
+    },
+    "leyyo.playbook.hook.SchedulerPod": {
+      "fields": {
+        "pod": {
+          "type": "string"
+        },
+        "announcedAt": {
+          "type": "string | undefined"
+        },
+        "lastBeatAt": {
+          "type": "string | undefined"
+        },
+        "runIds": {
+          "type": "string[]"
+        },
+        "drainedAt": {
+          "type": "string | undefined"
+        }
+      }
+    },
+    "leyyo.playbook.hook.SchedulerRun": {
+      "fields": {
+        "service": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "job": {
+          "type": "string"
+        },
+        "pod": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string | undefined"
+        },
+        "startedAt": {
+          "type": "string | undefined"
+        },
+        "finishedAt": {
+          "type": "string | undefined"
+        },
+        "durationMs": {
+          "type": "number | undefined"
+        },
+        "progress": {
+          "type": "unknown"
+        },
+        "error": {
+          "type": "unknown"
+        },
+        "triggeredBy": {
+          "type": "string | undefined"
+        },
+        "cancelledBy": {
+          "type": "string | undefined"
+        },
+        "isDryRun": {
+          "type": "boolean"
+        },
+        "lastEvent": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.playbook.hook.SchedulerService": {
+      "fields": {
+        "service": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "pods": {
+          "type": "leyyo.playbook.hook.SchedulerPod[]"
+        },
+        "jobs": {
+          "type": "leyyo.playbook.hook.SchedulerJob[]"
+        }
+      }
+    },
+    "leyyo.playbook.hook.SharedDigest": {
+      "fields": {
+        "keyId": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "users": {
+          "type": "leyyo.playbook.hook.DigestUser[]"
+        },
+        "services": {
+          "type": "string[]"
+        },
+        "isShared": {
+          "type": "boolean"
+        }
+      }
+    },
+    "leyyo.playbook.hook.SourceConfigRef": {
+      "fields": {
+        "fqn": {
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string | undefined"
+        }
+      }
+    },
+    "leyyo.playbook.hook.SourceConnection": {
+      "fields": {
+        "service": {
+          "type": "string"
+        },
+        "pod": {
+          "type": "string"
+        },
+        "area": {
+          "type": "string"
+        },
+        "tech": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "driver": {
+          "type": "string"
+        },
+        "given": {
+          "type": "'options' | 'config'"
+        },
+        "config": {
+          "type": "leyyo.playbook.hook.SourceConfigRef | undefined"
+        },
+        "fields": {
+          "type": "Record<string, unknown>"
+        },
+        "omitted": {
+          "type": "string[]"
+        },
+        "hasNative": {
+          "type": "boolean"
+        },
+        "sharedWith": {
+          "type": "leyyo.playbook.hook.SourceShare | undefined"
+        },
+        "isOpen": {
+          "type": "boolean"
+        },
+        "openedAt": {
+          "type": "string"
+        },
+        "closedAt": {
+          "type": "string | undefined"
+        },
+        "openMs": {
+          "type": "number | undefined"
+        }
+      }
+    },
+    "leyyo.playbook.hook.SourceShare": {
+      "fields": {
+        "area": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "leyyo.scheduler.JobChange": {
+      "fields": {
+        "id": {
+          "type": "string"
+        },
+        "action": {
+          "type": "leyyo.scheduler.ScheduledAction"
+        },
+        "at": {
+          "type": "date"
+        },
+        "reason": {
+          "type": "string | undefined"
+        },
+        "by": {
+          "type": "string | undefined"
+        }
+      }
+    },
+    "leyyo.scheduler.JobControl": {
+      "fields": {
+        "pause": {
+          "type": "leyyo.scheduler.JobPause | undefined"
+        },
+        "disabled": {
+          "type": "leyyo.scheduler.JobSwitch | undefined"
+        },
+        "stopped": {
+          "type": "leyyo.scheduler.JobSwitch | undefined"
+        },
+        "changes": {
+          "type": "leyyo.scheduler.JobChange[] | undefined"
+        }
+      }
+    },
+    "leyyo.scheduler.JobDeclaration": {
+      "fields": {
+        "job": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string | undefined"
+        },
+        "pattern": {
+          "type": "string | undefined"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "isEnabled": {
+          "type": "boolean"
+        },
+        "shouldRunOnStart": {
+          "type": "boolean"
+        },
+        "canOverlap": {
+          "type": "boolean"
+        },
+        "canDryRun": {
+          "type": "boolean"
+        },
+        "timeoutMs": {
+          "type": "number | undefined"
+        },
+        "onError": {
+          "type": "leyyo.scheduler.ErrorMode"
+        },
+        "misfirePolicy": {
+          "type": "leyyo.scheduler.MisfirePolicy"
+        }
+      }
+    },
+    "leyyo.scheduler.JobPause": {
+      "fields": {
+        "from": {
+          "type": "date | undefined"
+        },
+        "until": {
+          "type": "date | undefined"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string | undefined"
+        },
+        "at": {
+          "type": "date"
+        }
+      }
+    },
+    "leyyo.scheduler.JobSwitch": {
+      "fields": {
+        "reason": {
+          "type": "string | undefined"
+        },
+        "by": {
+          "type": "string | undefined"
+        },
+        "at": {
+          "type": "date"
+        }
+      }
+    }
+  },
+  "handlers": {
+    "leyyo.playbook.hook.error-watch.ErrorWatchApi.counts": {
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.ErrorCount>"
+    },
+    "leyyo.playbook.hook.error-watch.ErrorWatchApi.filterCounts": {
+      "input": "leyyo.http.HttpFilterRequest",
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.ErrorCount>"
+    },
+    "leyyo.playbook.hook.error-watch.ErrorWatchApi.removeRule": {
+      "input": "leyyo.playbook.hook.RemoveErrorRuleInput",
+      "output": "leyyo.playbook.hook.ErrorRuleChange"
+    },
+    "leyyo.playbook.hook.error-watch.ErrorWatchApi.rules": {
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.ErrorRule>"
+    },
+    "leyyo.playbook.hook.error-watch.ErrorWatchApi.setRule": {
+      "input": "leyyo.playbook.hook.SetErrorRuleInput",
+      "output": "leyyo.playbook.hook.ErrorRuleChange"
+    },
+    "leyyo.playbook.hook.hooks.HooksController.request": {
+      "output": "unknown"
+    },
+    "leyyo.playbook.hook.logger.LoggerApi.declared": {
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.DeclaredLoggers>"
+    },
+    "leyyo.playbook.hook.logger.LoggerApi.filterDeclared": {
+      "input": "leyyo.http.HttpFilterRequest",
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.DeclaredLoggers>"
+    },
+    "leyyo.playbook.hook.logger.LoggerApi.levels": {
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.LoggerLevel>"
+    },
+    "leyyo.playbook.hook.logger.LoggerApi.removeLevel": {
+      "input": "leyyo.playbook.hook.RemoveLoggerLevelInput",
+      "output": "leyyo.playbook.hook.LoggerLevelChange"
+    },
+    "leyyo.playbook.hook.logger.LoggerApi.setLevel": {
+      "input": "leyyo.playbook.hook.SetLoggerLevelInput",
+      "output": "leyyo.playbook.hook.LoggerLevelChange"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerJobsApi.disable": {
+      "input": "leyyo.playbook.hook.SwitchJobInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerJobsApi.enable": {
+      "input": "leyyo.playbook.hook.SwitchJobInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerJobsApi.pause": {
+      "input": "leyyo.playbook.hook.PauseJobInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerJobsApi.resume": {
+      "input": "leyyo.playbook.hook.ResumeJobInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerJobsApi.schedule": {
+      "input": "leyyo.playbook.hook.ScheduleChangeInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerJobsApi.trigger": {
+      "input": "leyyo.playbook.hook.TriggerJobInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerJobsApi.unschedule": {
+      "input": "leyyo.playbook.hook.UnscheduleChangeInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerRegistryApi.cancel": {
+      "input": "leyyo.playbook.hook.CancelRunInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerRegistryApi.clear": {
+      "input": "leyyo.playbook.hook.ClearRunInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerRegistryApi.filterJobs": {
+      "input": "leyyo.http.HttpFilterRequest",
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.SchedulerJob>"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerRegistryApi.filterRuns": {
+      "input": "leyyo.http.HttpFilterRequest",
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.SchedulerRun>"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerRegistryApi.jobs": {
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.SchedulerJob>"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerRegistryApi.runs": {
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.SchedulerRun>"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerRegistryApi.services": {
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.SchedulerService>"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerRegistryApi.startAll": {
+      "input": "leyyo.playbook.hook.AllJobsInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.scheduler.SchedulerRegistryApi.stopAll": {
+      "input": "leyyo.playbook.hook.AllJobsInput",
+      "output": "leyyo.playbook.hook.QueuedCommand"
+    },
+    "leyyo.playbook.hook.sources.SourcesApi.connections": {
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.SourceConnection>"
+    },
+    "leyyo.playbook.hook.sources.SourcesApi.filterConnections": {
+      "input": "leyyo.http.HttpFilterRequest",
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.SourceConnection>"
+    },
+    "leyyo.playbook.hook.sources.SourcesApi.secrets": {
+      "output": "leyyo.http.HttpList<leyyo.playbook.hook.SharedDigest>"
+    }
+  }
+}

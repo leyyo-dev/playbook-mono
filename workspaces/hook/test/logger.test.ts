@@ -36,14 +36,14 @@ afterAll(async () => {
 
 const levelOf = (name: string): string => logLevels.match(name).level;
 
-describe('[18.1] debugging one class in production, now', () => {
-  test('[18.1.1] the pods declare their logger names, for the operator to choose from', async () => {
+describe('debugging one class in production, now', () => {
+  test('[playbook-t77] the pods declare their logger names, for the operator to choose from', async () => {
     await until(() => loggerRegistry.declarations().some((d) => d.service === own));
     const declared = loggerRegistry.declarations().find((d) => d.service === own);
     assert.ok(declared?.loggers.includes(ORDER_SERVICE));
   });
 
-  test('[18.1.2] a level an operator sets reaches every pod of the service', async () => {
+  test('[playbook-t78] a level an operator sets reaches every pod of the service', async () => {
     assert.notEqual(levelOf(ORDER_SERVICE), 'debug');
     const change = await server.client().put<LoggerLevelChange>('/registry/logger/levels', {
       key: ORDER_SERVICE,
@@ -68,7 +68,7 @@ describe('[18.1] debugging one class in production, now', () => {
     assert.equal(logLevels.match(ORDER_SERVICE).source, 'ota');
   });
 
-  test('[18.1.3] a pod that restarts takes the level again (HUB_LOGGER_SHOULD_FETCH_ON_START)', async () => {
+  test('[playbook-t79] a pod that restarts takes the level again (HUB_LOGGER_SHOULD_FETCH_ON_START)', async () => {
     await hub.stop();
     logLevels.resetLevels('ota');
     hubAreas.$testReset();
@@ -83,7 +83,7 @@ describe('[18.1] debugging one class in production, now', () => {
     testMatch.same(state.levels, { [ORDER_SERVICE]: 'debug' });
   });
 
-  test('[18.1.4] a level with an until is removed from every pod when it comes', async () => {
+  test('[playbook-t80] a level with an until is removed from every pod when it comes', async () => {
     const untilAt = new Date(Date.now() + 300).toISOString();
     await server.client().put('/registry/logger/levels', {
       key: 'velo.billing.*',
@@ -99,7 +99,7 @@ describe('[18.1] debugging one class in production, now', () => {
     assert.equal(loggerRegistry.dropped.expired, 1);
   });
 
-  test('[18.1.5] removing a level removes it from the pods', async () => {
+  test('[playbook-t81] removing a level removes it from the pods', async () => {
     const change = await server.client().delete<LoggerLevelChange>('/registry/logger/levels', {
       query: { key: ORDER_SERVICE, service: own },
     });
@@ -107,7 +107,7 @@ describe('[18.1] debugging one class in production, now', () => {
     await until(() => levelOf(ORDER_SERVICE) !== 'debug');
   });
 
-  test('[18.1.6] a key the pods would skip, an until in the past and an unknown level are refused', async () => {
+  test('[playbook-t82] a key the pods would skip, an until in the past and an unknown level are refused', async () => {
     const put = (body: object): Promise<unknown> =>
       server.client().put('/registry/logger/levels', body);
     await assert.rejects(put({ key: 'velo..x', level: 'debug' }), BadRequestError);
@@ -119,8 +119,8 @@ describe('[18.1] debugging one class in production, now', () => {
   });
 });
 
-describe('[18.2] levels for every service and for one', () => {
-  test('[18.2.1] the level of a service wins on its pods; removing it brings back the one for every service', async () => {
+describe('levels for every service and for one', () => {
+  test('[playbook-t83] the level of a service wins on its pods; removing it brings back the one for every service', async () => {
     const all = await loggerRegistry.set({ key: 'velo.*', level: 'info' });
     testMatch.like(all.commands, [{ levels: { 'velo.*': 'info' } }]);
     await loggerRegistry.set({ key: 'velo.*', level: 'debug', service: 'velo-orders' });
@@ -143,7 +143,7 @@ describe('[18.2] levels for every service and for one', () => {
     );
   });
 
-  test('[18.2.2] a new level past REGISTRY_MAX_RULES is refused, a change of a kept one is not', async () => {
+  test('[playbook-t84] a new level past REGISTRY_MAX_RULES is refused, a change of a kept one is not', async () => {
     for (const key of ['a.*', 'b.*', 'c.*']) {
       await loggerRegistry.set({ key, level: 'debug' });
     }
@@ -155,7 +155,7 @@ describe('[18.2] levels for every service and for one', () => {
     assert.equal(loggerRegistry.stateOf().levels['a.*'], 'info');
   });
 
-  test('[18.2.3] a malformed declaration is dropped', () => {
+  test('[playbook-t85] a malformed declaration is dropped', () => {
     const before = loggerRegistry.declarations().length;
     loggerRegistry.declared({ loggers: 'x' }, { transport: 'http' });
     assert.equal(loggerRegistry.declarations().length, before);

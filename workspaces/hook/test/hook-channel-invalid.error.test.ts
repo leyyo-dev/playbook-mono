@@ -3,8 +3,8 @@ import { strict as assert } from 'node:assert';
 import { stereotypes } from '@leyyo/core';
 import { HookChannelInvalidError } from '../src/hooks/errors/hook-channel-invalid.error.ts';
 
-describe('[3.1] HookChannelInvalidError', () => {
-  test('[3.1.1] is an error with its params', () => {
+describe('HookChannelInvalidError', () => {
+  test('[playbook-t53] is an error with its params', () => {
     assert.equal(stereotypes.of(HookChannelInvalidError)?.kind, 'error');
     const e = new HookChannelInvalidError('x');
     assert.equal(e.channel, 'x');

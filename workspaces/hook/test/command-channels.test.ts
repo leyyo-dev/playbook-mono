@@ -17,8 +17,8 @@ afterAll(async () => {
   loggerRegistry.$testReset();
 });
 
-describe('[19.1] the command channels of the errors, logger and maintenance modules', () => {
-  test('[19.1.1] are reserved: a post to one is refused, whoever sends it', async () => {
+describe('the command channels of the errors, logger and maintenance modules', () => {
+  test('[playbook-t38] are reserved: a post to one is refused, whoever sends it', async () => {
     const channels = [
       'errors.watch-changed',
       'errors.alerted',
@@ -37,7 +37,7 @@ describe('[19.1] the command channels of the errors, logger and maintenance modu
     }
   });
 
-  test('[19.1.2] only an operator sets a rule or a level; a service reads them', async () => {
+  test('[playbook-t39] only an operator sets a rule or a level; a service reads them', async () => {
     const service = server.client({ token: 'service-1' });
     await service.get('/registry/errors/rules');
     await service.get('/registry/logger/levels');

@@ -28,8 +28,8 @@ Docker catalog.
 
 ## Tests
 
-- Vitest; tests live in each workspace's `test/` folder as `*.test.ts`, with hierarchical ids
-  (`[1.1.2] ...`). They drive an application through the real clients of Leyyo (an `HttpClient`
+- Vitest; tests live in each workspace's `test/` folder as `*.test.ts`, named by their id
+  (`[playbook-t12] ...`, numbers from `commands/next-id.cjs` of leyyo/common-mono). They drive an application through the real clients of Leyyo (an `HttpClient`
   with its transports, a memory broker, an in-memory SQLite), never through mocks of its own code.
 - `describe`/`test` are imported from `vitest` (never `it`); assertions use `node:assert`
   (`import { strict as assert } from 'node:assert'`), and `testMatch` of `@leyyo/core/testing`

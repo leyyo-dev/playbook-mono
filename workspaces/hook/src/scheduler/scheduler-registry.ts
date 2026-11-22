@@ -32,7 +32,7 @@ const SCHEDULER_EVENT_CHANNELS = {
 } as const;
 
 /** A process that runs a scheduler. */
-interface SchedulerPod {
+export interface SchedulerPod {
   readonly pod: string;
   readonly announcedAt?: string;
   readonly lastBeatAt?: string;

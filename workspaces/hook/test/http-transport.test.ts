@@ -30,8 +30,8 @@ const poll = async (
 ): Promise<HookPollResponse> =>
   (await server.client().get<HookPollResponse>(`/leyyo/hooks/${channel}`, { query })).body;
 
-describe('[4.1] the HTTP transport', () => {
-  test('[4.1.1] send keeps the event on its channel, and a consumer reads it', async () => {
+describe('the HTTP transport', () => {
+  test('[playbook-t61] send keeps the event on its channel, and a consumer reads it', async () => {
     const transport = server.transport('billing');
     await transport.send('demo.happened', { n: 1 });
     await transport.send('demo.happened', { n: 2 });
@@ -47,24 +47,24 @@ describe('[4.1] the HTTP transport', () => {
     testMatch.same(seen, [{ n: 1 }, { n: 2 }, { n: 3 }]);
   });
 
-  test('[4.1.2] request is answered by the module of its channel', async () => {
+  test('[playbook-t62] request is answered by the module of its channel', async () => {
     const transport = server.transport('billing');
     const answer = await transport.request<unknown[]>('sources.connections', { area: 'sql' });
     testMatch.same(answer, []);
   });
 
-  test('[4.1.3] a request no module answers is refused, revived on the client', async () => {
+  test('[playbook-t63] a request no module answers is refused, revived on the client', async () => {
     const transport = server.transport('billing');
     const refused = transport.request('nobody.answers', {});
     await assert.rejects(refused, HookChannelUnknownError);
     await assert.rejects(refused, testMatch.error({ params: { channel: 'nobody.answers' } }));
   });
 
-  test('[4.1.4] a path that is no channel is a 400', async () => {
+  test('[playbook-t64] a path that is no channel is a 400', async () => {
     await assert.rejects(server.client().get('/leyyo/hooks/NotAChannel'), HookChannelInvalidError);
   });
 
-  test('[4.1.5] shared: the instances of a group split the items, each item once', async () => {
+  test('[playbook-t65] shared: the instances of a group split the items, each item once', async () => {
     for (const n of [1, 2, 3]) {
       await hookChannels.write('demo.do-it', { n });
     }
@@ -81,7 +81,7 @@ describe('[4.1] the HTTP transport', () => {
     assert.equal(audit.items.length, 4);
   });
 
-  test('[4.1.6] broadcast: every instance reads every item with its own cursor', async () => {
+  test('[playbook-t66] broadcast: every instance reads every item with its own cursor', async () => {
     for (const n of [1, 2]) {
       await hookChannels.write('demo.clear-cache', { n });
     }
@@ -106,7 +106,7 @@ describe('[4.1] the HTTP transport', () => {
     testMatch.same(next.items, [{ n: 3 }]);
   });
 
-  test('[4.1.7] an unknown mode is a 400', async () => {
+  test('[playbook-t67] an unknown mode is a 400', async () => {
     await assert.rejects(
       poll('demo.x', { mode: 'sometimes' }),
       testMatch.error({
@@ -114,7 +114,7 @@ describe('[4.1] the HTTP transport', () => {
       }),
     );
   });
-  test('[4.1.8] shared: concurrent polls of a group never get the same items', async () => {
+  test('[playbook-t68] shared: concurrent polls of a group never get the same items', async () => {
     for (let n = 0; n < 50; n++) {
       await hookChannels.write('demo.race', { n });
     }
@@ -127,7 +127,7 @@ describe('[4.1] the HTTP transport', () => {
     assert.equal(new Set(all).size, all.length);
   });
 
-  test('[4.1.9] two instances consuming shared take each item once between them', async () => {
+  test('[playbook-t69] two instances consuming shared take each item once between them', async () => {
     const seen: { instance: string; n: number }[] = [];
     const stops = await Promise.all(
       ['a', 'b'].map((instance) =>
@@ -149,7 +149,7 @@ describe('[4.1] the HTTP transport', () => {
     testMatch.same(seen.map((s) => s.n).sort(), [1, 2, 3, 4, 5, 6]);
   });
 
-  test('[4.1.10] two instances consuming broadcast take every item each', async () => {
+  test('[playbook-t70] two instances consuming broadcast take every item each', async () => {
     const seen: string[] = [];
     const stops = await Promise.all(
       ['a', 'b'].map((instance) =>
@@ -172,7 +172,7 @@ describe('[4.1] the HTTP transport', () => {
   });
 });
 
-describe('[4.2] authentication', () => {
+describe('authentication', () => {
   let secured: TestServer;
 
   beforeAll(async () => {
@@ -185,12 +185,12 @@ describe('[4.2] authentication', () => {
     server = await startServer();
   });
 
-  test('[4.2.1] without a token or key the routes answer 401', async () => {
+  test('[playbook-t71] without a token or key the routes answer 401', async () => {
     await assert.rejects(secured.transport('billing').send('demo.x', {}), UnauthorizedError);
     await assert.rejects(secured.client().get('/registry/sources/connections'), UnauthorizedError);
   });
 
-  test('[4.2.2] a bearer token or an Api-Key of the config is let through', async () => {
+  test('[playbook-t72] a bearer token or an Api-Key of the config is let through', async () => {
     await secured.client({ token: 'token-2' }).post('/leyyo/hooks/demo.x', { a: 1 });
     await secured.client({ apiKey: 'key-1' }).post('/leyyo/hooks/demo.x', { a: 2 });
     await assert.rejects(
@@ -200,7 +200,7 @@ describe('[4.2] authentication', () => {
   });
 });
 
-describe('[4.3] without credentials outside a developer machine', () => {
+describe('without credentials outside a developer machine', () => {
   let closed: TestServer;
 
   beforeAll(async () => {
@@ -213,13 +213,13 @@ describe('[4.3] without credentials outside a developer machine', () => {
     server = await startServer();
   });
 
-  test('[4.3.1] every route answers 401', async () => {
+  test('[playbook-t73] every route answers 401', async () => {
     assert.equal(hookAuthPolicy.isOpen(), false);
     await assert.rejects(closed.transport('billing').send('demo.x', {}), UnauthorizedError);
     await assert.rejects(closed.client().get('/registry/sources/connections'), UnauthorizedError);
   });
 
-  test('[4.3.2] the start fails with leyyo.playbook.hook.no-credentials', () => {
+  test('[playbook-t74] the start fails with leyyo.playbook.hook.no-credentials', () => {
     assert.equal(
       testTool.codeOf(() => {
         hookAuthPolicy.check();
@@ -229,7 +229,7 @@ describe('[4.3] without credentials outside a developer machine', () => {
   });
 });
 
-describe('[4.4] operators and the command channels', () => {
+describe('operators and the command channels', () => {
   let secured: TestServer;
 
   beforeAll(async () => {
@@ -246,7 +246,7 @@ describe('[4.4] operators and the command channels', () => {
     server = await startServer();
   });
 
-  test('[4.4.1] a service token reads and sends events but queues no command; an operator does all', async () => {
+  test('[playbook-t75] a service token reads and sends events but queues no command; an operator does all', async () => {
     const service = secured.client({ token: 'service-1' });
     await service.get('/registry/scheduler/services');
     await service.post('/leyyo/hooks/demo.x', { a: 1 });
@@ -276,7 +276,7 @@ describe('[4.4] operators and the command channels', () => {
     ]);
   });
 
-  test('[4.4.2] a post to a command channel is refused, whoever sends it; the server writes it alone', async () => {
+  test('[playbook-t76] a post to a command channel is refused, whoever sends it; the server writes it alone', async () => {
     const lines = logger.$testCapture();
     try {
       for (const auth of [{ token: 'service-1' }, { token: 'operator-1' }]) {

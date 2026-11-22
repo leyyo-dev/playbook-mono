@@ -71,8 +71,8 @@ const countOf = (name: string): ErrorCount | undefined =>
 const written = <T>(channel: string): T[] =>
   hookChannels.poll(channel, { mode: 'broadcast' }).items as T[];
 
-describe('[17.1] acting on an error, without a deploy', () => {
-  test('[17.1.1] a rule an operator sets reaches every pod as the watched name', async () => {
+describe('acting on an error, without a deploy', () => {
+  test('[playbook-t40] a rule an operator sets reaches every pod as the watched name', async () => {
     const change = await server
       .client()
       .put<ErrorRuleChange>('/registry/errors/rules', { name: DECLINED, by: 'ops' });
@@ -84,7 +84,7 @@ describe('[17.1] acting on an error, without a deploy', () => {
     await until(() => errorHub.watched.includes(DECLINED));
   });
 
-  test('[17.1.2] a watched error the service creates is counted and logged at its rule level', async () => {
+  test('[playbook-t41] a watched error the service creates is counted and logged at its rule level', async () => {
     const lines = logger.$testCapture();
     try {
       new PaymentDeclinedError('o-1');
@@ -103,7 +103,7 @@ describe('[17.1] acting on an error, without a deploy', () => {
     }
   });
 
-  test('[17.1.3] a flood is folded by the pods and counted in full by the server', async () => {
+  test('[playbook-t42] a flood is folded by the pods and counted in full by the server', async () => {
     for (let n = 2; n <= 6; n++) {
       new PaymentDeclinedError(`o-${String(n)}`);
     }
@@ -111,7 +111,7 @@ describe('[17.1] acting on an error, without a deploy', () => {
     assert.ok((countOf(DECLINED)?.messages ?? 0) < 6);
   });
 
-  test('[17.1.4] a rule with an alert writes errors.alerted once its count is reached in time', async () => {
+  test('[playbook-t43] a rule with an alert writes errors.alerted once its count is reached in time', async () => {
     await server.client().put('/registry/errors/rules', {
       name: 'velo.invoices.*',
       service: own,
@@ -138,7 +138,7 @@ describe('[17.1] acting on an error, without a deploy', () => {
     assert.equal(polled.body.items.length, 1);
   });
 
-  test('[17.1.5] a pod that starts asks for the whole watch of its service', async () => {
+  test('[playbook-t44] a pod that starts asks for the whole watch of its service', async () => {
     const watch = await server
       .transport('panel')
       .request<{ version: number; on: string[]; off: string[] }>('errors.watched', {
@@ -152,7 +152,7 @@ describe('[17.1] acting on an error, without a deploy', () => {
     testMatch.same(other.on, [DECLINED]);
   });
 
-  test('[17.1.6] the counts are listed and filtered by the pag rule', async () => {
+  test('[playbook-t45] the counts are listed and filtered by the pag rule', async () => {
     const page = (
       await server
         .client()
@@ -172,7 +172,7 @@ describe('[17.1] acting on an error, without a deploy', () => {
     testMatch.same(all.pagination, { limit: 10, offset: 0, total: 2 });
   });
 
-  test('[17.1.7] removing a rule turns the name off on the pods', async () => {
+  test('[playbook-t46] removing a rule turns the name off on the pods', async () => {
     const change = await server
       .client()
       .delete<ErrorRuleChange>('/registry/errors/rules', { query: { name: DECLINED } });
@@ -181,7 +181,7 @@ describe('[17.1] acting on an error, without a deploy', () => {
     assert.ok(errorHub.watched.includes('velo.invoices.*'));
   });
 
-  test('[17.1.8] a name the services would skip, a half alert and an unknown level are refused; so is a service post to the commands', async () => {
+  test('[playbook-t47] a name the services would skip, a half alert and an unknown level are refused; so is a service post to the commands', async () => {
     await assert.rejects(
       server.client().put('/registry/errors/rules', { name: 'velo..x' }),
       BadRequestError,
@@ -203,8 +203,8 @@ describe('[17.1] acting on an error, without a deploy', () => {
   });
 });
 
-describe('[17.2] rules for every service and for one', () => {
-  test('[17.2.1] the rule of a service wins over the one for every service; the best name wins within them', async () => {
+describe('rules for every service and for one', () => {
+  test('[playbook-t48] the rule of a service wins over the one for every service; the best name wins within them', async () => {
     await errorWatchRegistry.setRule({ name: '*', level: 'info' });
     await errorWatchRegistry.setRule({ name: 'velo.*', level: 'debug' });
     assert.equal(errorWatchRegistry.ruleOf('velo-billing', 'velo.billing.X')?.name, 'velo.*');
@@ -212,7 +212,7 @@ describe('[17.2] rules for every service and for one', () => {
     assert.equal(errorWatchRegistry.ruleOf(own, 'velo.invoices.Z')?.name, 'velo.invoices.*');
   });
 
-  test('[17.2.2] removing a rule for every service turns it on again for a service with its own', async () => {
+  test('[playbook-t49] removing a rule for every service turns it on again for a service with its own', async () => {
     await errorWatchRegistry.setRule({ name: 'velo.invoices.*', level: 'warn' });
     const change = await errorWatchRegistry.removeRule('velo.invoices.*');
     testMatch.like(change.commands, [
@@ -228,7 +228,7 @@ describe('[17.2] rules for every service and for one', () => {
     );
   });
 
-  test('[17.2.3] a new rule past REGISTRY_MAX_RULES is refused, a change of a kept one is not', async () => {
+  test('[playbook-t50] a new rule past REGISTRY_MAX_RULES is refused, a change of a kept one is not', async () => {
     await assert.rejects(
       server.client().put('/registry/errors/rules', { name: 'velo.extra.*' }),
       UnprocessableContentError,
@@ -237,7 +237,7 @@ describe('[17.2] rules for every service and for one', () => {
     assert.equal(errorWatchRegistry.ruleOf('x', 'velo.y.Z')?.level, 'warn');
   });
 
-  test('[17.2.4] a malformed raised error is dropped and counted', async () => {
+  test('[playbook-t51] a malformed raised error is dropped and counted', async () => {
     await errorWatchRegistry.raised({ message: 'no name' }, { transport: 'http' });
     assert.equal(errorWatchRegistry.dropped.malformed, 1);
   });

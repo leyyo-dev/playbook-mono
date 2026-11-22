@@ -23,10 +23,20 @@ interface ChannelState {
   isRelay: boolean;
 }
 
+/** A read by the caller's cursor: the items after `after`. */
+export interface ChannelReadByCursor {
+  readonly by: 'cursor';
+  readonly after?: string | undefined;
+}
+
+/** A read by the cursor of a shared group. */
+export interface ChannelReadByGroup {
+  readonly by: 'group';
+  readonly group: string;
+}
+
 /** How a channel is read: by the caller's cursor, or by the cursor of its group. */
-export type ChannelRead =
-  | { readonly by: 'cursor'; readonly after?: string | undefined }
-  | { readonly by: 'group'; readonly group: string };
+export type ChannelRead = ChannelReadByCursor | ChannelReadByGroup;
 
 /** What the log keeps. */
 export interface ChannelLogLimits {

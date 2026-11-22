@@ -1,4 +1,4 @@
-import { Field, Input } from '@leyyo/core';
+import { Field, Fqn, Input } from '@leyyo/core';
 import type { HttpList } from '@leyyo/common-http';
 import {
   Body,
@@ -18,8 +18,10 @@ import type {
   SchedulerRun,
   SchedulerService,
 } from './scheduler-registry.ts';
+import { FQN } from '../namespace.ts';
 
 /** Runs a job now. */
+@Fqn(FQN)
 export class TriggerJobInput {
   @Path() @Field('leyyo.core.PlainText') job!: string;
   @Body() @Field('unknown') payload?: unknown;
@@ -33,6 +35,7 @@ export class TriggerJobInput {
  * Pauses a job, from a time until a time (ISO 8601), or at once until resumed.
  * @see ISO 8601
  */
+@Fqn(FQN)
 export class PauseJobInput {
   @Path() @Field('leyyo.core.PlainText') job!: string;
   @Body() @Field('leyyo.core.PlainText') reason!: string;
@@ -44,6 +47,7 @@ export class PauseJobInput {
 }
 
 /** Ends the pause of a job. */
+@Fqn(FQN)
 export class ResumeJobInput {
   @Path() @Field('leyyo.core.PlainText') job!: string;
   @Body() @Field('leyyo.core.PlainText | undefined') by?: string;
@@ -52,6 +56,7 @@ export class ResumeJobInput {
 }
 
 /** The remote switch of a job. */
+@Fqn(FQN)
 export class SwitchJobInput {
   @Path() @Field('leyyo.core.PlainText') job!: string;
   @Body() @Field('leyyo.core.PlainText | undefined') reason?: string;
@@ -61,6 +66,7 @@ export class SwitchJobInput {
 }
 
 /** Plans an activation or a deactivation of a job for a time. */
+@Fqn(FQN)
 export class ScheduleChangeInput {
   @Path() @Field('leyyo.core.PlainText') job!: string;
   @Body() @Field('leyyo.core.PlainText') id!: string;
@@ -78,6 +84,7 @@ export class ScheduleChangeInput {
 }
 
 /** Removes a timed change of a job. */
+@Fqn(FQN)
 export class UnscheduleChangeInput {
   @Path() @Field('leyyo.core.PlainText') job!: string;
   @Path() @Field('leyyo.core.PlainText') changeId!: string;
@@ -86,6 +93,7 @@ export class UnscheduleChangeInput {
 }
 
 /** Cancels a run. */
+@Fqn(FQN)
 export class CancelRunInput {
   @Path() @Field('leyyo.core.PlainText') runId!: string;
   @Body() @Field('leyyo.core.PlainText | undefined') reason?: string;
@@ -95,6 +103,7 @@ export class CancelRunInput {
 }
 
 /** Clears a stuck run. */
+@Fqn(FQN)
 export class ClearRunInput {
   @Path() @Field('leyyo.core.PlainText') runId!: string;
   /** The service that runs it (`SchedulerCommandTarget`); see `SchedulerRegistryApi`. */
@@ -102,6 +111,7 @@ export class ClearRunInput {
 }
 
 /** Stops or starts every job of one service. */
+@Fqn(FQN)
 export class AllJobsInput {
   /** The service whose jobs stop or start: required, so no call stops every service at once. */
   @Body() @Field('leyyo.core.PlainText') service!: string;
@@ -124,6 +134,7 @@ export class AllJobsInput {
  * Lists follow the `pag` rule: `GET` takes only `limit` and `offset`; a search, filters and a sort
  * go in the body of `POST .../filter?limit=&offset=` (`HttpFilterRequest`).
  */
+@Fqn('leyyo.playbook.hook.scheduler.SchedulerRegistryApi')
 @HttpApi('/registry/scheduler')
 export class SchedulerRegistryApi {
   /** Every service with a scheduler: its version, pods and jobs. Not paged. */
@@ -203,6 +214,7 @@ export class SchedulerRegistryApi {
  * The commands of one job (`/registry/scheduler/jobs/:job/...`), a child of `SchedulerRegistryApi`
  * with the same target service rules; each answers 202 with the queued command.
  */
+@Fqn('leyyo.playbook.hook.scheduler.SchedulerJobsApi')
 @HttpApi('/registry/scheduler/jobs')
 export class SchedulerJobsApi {
   /** Queues `scheduler.trigger-job`. */

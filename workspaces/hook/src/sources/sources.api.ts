@@ -1,4 +1,4 @@
-import { Input } from '@leyyo/core';
+import { Fqn, Input } from '@leyyo/core';
 import type { HttpList } from '@leyyo/common-http';
 import {
   contract,
@@ -17,6 +17,7 @@ import type { SharedDigest, SourceConnection } from './source-registry.ts';
  * `GET` takes only `limit` and `offset`; a search, filters and a sort go in the body of
  * `POST .../filter?limit=&offset=` (`HttpFilterRequest`).
  */
+@Fqn('leyyo.playbook.hook.sources.SourcesApi')
 @HttpApi('/registry/sources')
 export class SourcesApi {
   /** The connections, by service, pod, area and name (`limit`, `offset`). */

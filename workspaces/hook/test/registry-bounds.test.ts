@@ -60,8 +60,8 @@ const opened = (pod: string, name: string): Record<string, unknown> => ({
   openedAt: new Date().toISOString(),
 });
 
-describe('[11.1] the scheduler registry forgets pods', () => {
-  test('[11.1.1] a drained pod is forgotten after REGISTRY_DRAINED_POD_TTL_MS', () => {
+describe('the scheduler registry forgets pods', () => {
+  test('[playbook-t86] a drained pod is forgotten after REGISTRY_DRAINED_POD_TTL_MS', () => {
     deploy('billing', 1, 2);
     schedulerRegistry.drained({ service: 'billing', pod: 'billing-1-0' });
     vi.advanceTimersByTime(10 * MINUTE - 1);
@@ -75,7 +75,7 @@ describe('[11.1] the scheduler registry forgets pods', () => {
     assert.equal(schedulerRegistry.dropped.drainedPods, 1);
   });
 
-  test('[11.1.2] a pod not heard of for REGISTRY_SILENT_POD_TTL_MS is forgotten, its service with its last pod', () => {
+  test('[playbook-t87] a pod not heard of for REGISTRY_SILENT_POD_TTL_MS is forgotten, its service with its last pod', () => {
     deploy('billing', 1, 1);
     deploy('orders', 1, 1);
     vi.advanceTimersByTime(14 * MINUTE);
@@ -89,7 +89,7 @@ describe('[11.1] the scheduler registry forgets pods', () => {
     testMatch.like(schedulerRegistry.dropped, { silentPods: 1, services: 1 });
   });
 
-  test('[11.1.3] many deployments keep the pods bounded by age and by REGISTRY_MAX_PODS', () => {
+  test('[playbook-t88] many deployments keep the pods bounded by age and by REGISTRY_MAX_PODS', () => {
     for (let release = 0; release < 100; release++) {
       deploy('billing', release);
       vi.advanceTimersByTime(MINUTE);
@@ -106,7 +106,7 @@ describe('[11.1] the scheduler registry forgets pods', () => {
     );
   });
 
-  test('[11.1.4] runs are kept up to REGISTRY_MAX_RUNS', () => {
+  test('[playbook-t89] runs are kept up to REGISTRY_MAX_RUNS', () => {
     deploy('billing', 1, 1);
     for (let n = 0; n < 12; n++) {
       schedulerRegistry.run(
@@ -123,8 +123,8 @@ describe('[11.1] the scheduler registry forgets pods', () => {
   });
 });
 
-describe('[11.2] the source registry forgets connections', () => {
-  test('[11.2.1] a closed connection is forgotten after REGISTRY_CLOSED_CONNECTION_TTL_MS', () => {
+describe('the source registry forgets connections', () => {
+  test('[playbook-t90] a closed connection is forgotten after REGISTRY_CLOSED_CONNECTION_TTL_MS', () => {
     sourceRegistry.opened(opened('p-1', 'main'), SENDER);
     sourceRegistry.opened(opened('p-1', 'reports'), SENDER);
     sourceRegistry.closed(opened('p-1', 'main'), SENDER);
@@ -138,7 +138,7 @@ describe('[11.2] the source registry forgets connections', () => {
     assert.equal(sourceRegistry.dropped.closed, 1);
   });
 
-  test('[11.2.2] at most REGISTRY_MAX_CONNECTIONS are kept, the closed ones going first', () => {
+  test('[playbook-t91] at most REGISTRY_MAX_CONNECTIONS are kept, the closed ones going first', () => {
     for (let n = 0; n < 100; n++) {
       sourceRegistry.opened(opened(`p-${String(n)}`, 'main'), SENDER);
       if (n % 2 === 0) {
@@ -154,8 +154,8 @@ describe('[11.2] the source registry forgets connections', () => {
   });
 });
 
-describe('[11.3] the channels are bounded', () => {
-  test('[11.3.1] events on many channels no module handles keep HOOK_MAX_RELAY_CHANNELS channels', async () => {
+describe('the channels are bounded', () => {
+  test('[playbook-t92] events on many channels no module handles keep HOOK_MAX_RELAY_CHANNELS channels', async () => {
     for (let n = 0; n < 50; n++) {
       await hookChannels.take(`spam.event-${String(n)}`, { n }, SENDER);
     }
@@ -170,7 +170,7 @@ describe('[11.3] the channels are bounded', () => {
     assert.equal(hookChannels.dropped.channels, 55);
   });
 
-  test('[11.3.2] polls of unknown channels and new groups keep nothing beyond the bounds', async () => {
+  test('[playbook-t93] polls of unknown channels and new groups keep nothing beyond the bounds', async () => {
     for (let n = 0; n < 50; n++) {
       hookChannels.poll(`nobody.writes-${String(n)}`, { mode: 'shared', group: 'g' });
       hookChannels.poll(`nobody.writes-${String(n)}`, { mode: 'broadcast' });
@@ -184,8 +184,8 @@ describe('[11.3] the channels are bounded', () => {
   });
 });
 
-describe('[11.4] the pruner', () => {
-  test('[11.4.1] prunes on its timer while nobody reads, and stops', () => {
+describe('the pruner', () => {
+  test('[playbook-t94] prunes on its timer while nobody reads, and stops', () => {
     const pruner = new RegistryPruner();
     pruner.start();
     deploy('billing', 1, 1);

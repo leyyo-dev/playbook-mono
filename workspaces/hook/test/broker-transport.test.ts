@@ -45,8 +45,8 @@ afterAll(async () => {
   config.$testReset();
 });
 
-describe('[5.1] the broker transport', () => {
-  test('[5.1.1] an event on leyyo.{channel} reaches its module, with its own service and pod', async () => {
+describe('the broker transport', () => {
+  test('[playbook-t25] an event on leyyo.{channel} reaches its module, with its own service and pod', async () => {
     await transport.send('cache.opened', {
       service: 'billing',
       pod: 'billing-7d9f-x2k',
@@ -69,18 +69,18 @@ describe('[5.1] the broker transport', () => {
     });
   });
 
-  test('[5.1.2] a request is answered on leyyo.{channel}.reply with a HookReply', async () => {
+  test('[playbook-t26] a request is answered on leyyo.{channel}.reply with a HookReply', async () => {
     const answer = await transport.request<unknown[]>('sources.connections', { area: 'cache' });
     testMatch.like(answer, [{ area: 'cache', name: 'main' }]);
   });
 
-  test('[5.1.3] a refusal is revived as its class on the client', async () => {
+  test('[playbook-t27] a refusal is revived as its class on the client', async () => {
     const refused = transport.request('demo.refuse', {});
     await assert.rejects(refused, NotFoundError);
     await assert.rejects(refused, testMatch.error({ params: { what: 'demo' } }));
   });
 
-  test('[5.1.4] a failure of the server is a bare InternalServerError (hookReplyTool.fail)', async () => {
+  test('[playbook-t28] a failure of the server is a bare InternalServerError (hookReplyTool.fail)', async () => {
     const refused = transport.request('demo.break', {});
     await assert.rejects(refused, InternalServerError);
     await assert.rejects(
@@ -90,7 +90,7 @@ describe('[5.1] the broker transport', () => {
     );
   });
 
-  test('[5.1.5] what a module writes is published to leyyo.{channel}', async () => {
+  test('[playbook-t29] what a module writes is published to leyyo.{channel}', async () => {
     const seen: unknown[] = [];
     const stop = await transport.consume('scheduler.trigger-job', (data) => {
       seen.push(data);

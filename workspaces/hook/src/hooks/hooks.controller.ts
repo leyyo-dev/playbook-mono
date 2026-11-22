@@ -1,4 +1,4 @@
-import { Fqn } from '@leyyo/core';
+import { Fqn, Output, RawInput, RawOutput } from '@leyyo/core';
 import { Get, Post, Status } from '@leyyo/common-http';
 import { Controller, type HttpRequest } from '@leyyo/server';
 import { HookAuth } from './hook-auth.ts';
@@ -29,6 +29,8 @@ export class HooksController {
   /** `POST /leyyo/hooks/{channel}`: takes an event (204). */
   @Post('/:channel')
   @Status(204)
+  @RawInput()
+  @Output('undefined')
   async send(request: HttpRequest): Promise<void> {
     await hookChannels.take(channelOf(request), request.body ?? {}, SENDER);
   }
@@ -36,12 +38,15 @@ export class HooksController {
   /** `POST /leyyo/hooks/{channel}/request`: the answer is the body (200). */
   @Post('/:channel/request')
   @Status(200)
+  @RawInput()
   request(request: HttpRequest): Promise<unknown> {
     return hookChannels.answer(channelOf(request), request.body ?? {}, SENDER);
   }
 
   /** `GET /leyyo/hooks/{channel}?after=&mode=&group=&instance=`: the poll. */
   @Get('/:channel')
+  @RawInput()
+  @RawOutput()
   poll(request: HttpRequest): HookPollResponse {
     const q = request.query;
     return hookChannels.poll(channelOf(request), {

@@ -17,7 +17,7 @@ const ERROR_WATCH_CHANNELS = {
 } as const;
 
 /** An alert of a rule: `count` errors of a service within `withinMs`. */
-interface ErrorAlertRule {
+export interface ErrorAlertRule {
   readonly count: number;
   readonly withinMs: number;
 }

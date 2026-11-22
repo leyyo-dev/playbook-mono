@@ -1,4 +1,4 @@
-import { config, logger, type SecretDigest, type SourceOpened } from '@leyyo/core';
+import { config, logger, type SecretDigest } from '@leyyo/core';
 import { RegistryConfig } from '../config/registry.config.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
 
@@ -25,6 +25,18 @@ const SOURCE_AREAS: readonly string[] = [
   'mqtt',
 ];
 
+/** The config a connection was read from. */
+export interface SourceConfigRef {
+  readonly fqn: string;
+  readonly prefix: string | undefined;
+}
+
+/** The connection of another area whose connection one shares. */
+export interface SourceShare {
+  readonly area: string;
+  readonly name: string;
+}
+
 /** A connection of a service, as its events told. */
 export interface SourceConnection {
   readonly service: string;
@@ -34,14 +46,15 @@ export interface SourceConnection {
   readonly tech: string;
   readonly name: string;
   readonly driver: string;
-  readonly given: SourceOpened['given'];
+  /** How `.configure(...)` was given (`given` of `SourceOpened`). */
+  readonly given: 'options' | 'config';
   /** The FQN and the prefix of its config, when it was read from one. */
-  readonly config?: { readonly fqn: string; readonly prefix: string | undefined };
+  readonly config?: SourceConfigRef;
   /** Its resolved options; secrets as digests. */
   readonly fields: Readonly<Record<string, unknown>>;
   readonly omitted: readonly string[];
   readonly hasNative: boolean;
-  readonly sharedWith?: { readonly area: string; readonly name: string };
+  readonly sharedWith?: SourceShare;
   readonly isOpen: boolean;
   readonly openedAt: string;
   readonly closedAt?: string;
@@ -49,7 +62,7 @@ export interface SourceConnection {
 }
 
 /** A user of a secret digest: a field of a connection. */
-interface DigestUser {
+export interface DigestUser {
   readonly service: string;
   readonly pod: string;
   readonly area: string;

@@ -40,8 +40,8 @@ const postgresOpened = (service: string, name: string, password: string): Source
   openedAt: '2026-11-08T10:00:00.000Z',
 });
 
-describe('[6.1] the data-source module', () => {
-  test('[6.1.1] sqls.hook over the HTTP transport: SQLite opens and closes in the registry', async () => {
+describe('the data-source module', () => {
+  test('[playbook-t106] sqls.hook over the HTTP transport: SQLite opens and closes in the registry', async () => {
     sqls.hook(server.transport('billing'), { digestKey });
     const sqlite = SqlSqlite.create('reports').configure({ file: ':memory:' }).attach();
     await sqlite.connect();
@@ -65,7 +65,7 @@ describe('[6.1] the data-source module', () => {
     assert.ok((of()?.openMs ?? NaN) >= 0);
   });
 
-  test('[6.1.2] equal digests show which services share a secret, without the secret', async () => {
+  test('[playbook-t107] equal digests show which services share a secret, without the secret', async () => {
     const transport = server.transport('billing');
     await transport.send('sql.opened', postgresOpened('billing', 'main', 'pw-shared'));
     await transport.send('sql.opened', postgresOpened('orders', 'main', 'pw-shared'));
@@ -83,7 +83,7 @@ describe('[6.1] the data-source module', () => {
     assert.ok(!JSON.stringify(secrets).includes('pw-shared'));
   });
 
-  test('[6.1.3] the connections are listed by service, a page at a time', async () => {
+  test('[playbook-t108] the connections are listed by service, a page at a time', async () => {
     await server
       .transport('billing')
       .send('sql.opened', postgresOpened('billing', 'reports', 'pw-reports'));
@@ -101,13 +101,13 @@ describe('[6.1] the data-source module', () => {
   });
 });
 
-describe('[6.2] the lists follow pag', () => {
+describe('the lists follow pag', () => {
   interface Page {
     items: SourceConnection[];
     pagination: { total: number };
   }
 
-  test('[6.2.1] GET takes only the paging; a search, filters and a sort go to POST .../filter', async () => {
+  test('[playbook-t109] GET takes only the paging; a search, filters and a sort go to POST .../filter', async () => {
     const all = (
       await server
         .client()
@@ -141,7 +141,7 @@ describe('[6.2] the lists follow pag', () => {
     );
   });
 
-  test('[6.2.2] a field, an operator or values the list does not take are a 400', async () => {
+  test('[playbook-t110] a field, an operator or values the list does not take are a 400', async () => {
     const filter = (body: object): Promise<unknown> =>
       server.client().post('/registry/sources/connections/filter', body);
     await assert.rejects(

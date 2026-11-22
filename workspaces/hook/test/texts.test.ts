@@ -12,8 +12,8 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
 const texts = en as Record<string, Record<string, string> | undefined>;
 
-describe('[8.1] texts', () => {
-  test('[8.1.1] every error class has its en text', () => {
+describe('texts', () => {
+  test('[playbook-t111] every error class has its en text', () => {
     const errors = texts['leyyo.playbook.hook.error'] ?? {};
     testMatch.same(
       Object.keys(errors).sort(),
@@ -28,7 +28,7 @@ describe('[8.1] texts', () => {
     );
   });
 
-  test('[8.1.2] every value of a literal has its en text', () => {
+  test('[playbook-t112] every value of a literal has its en text', () => {
     for (const [fqn, items] of [
       ['leyyo.playbook.hook.HookBrokerDriver', HookBrokerDriverItems],
       ['leyyo.playbook.hook.ErrorRuleLevel', ErrorRuleLevelItems],

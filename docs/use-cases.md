@@ -50,6 +50,8 @@ GET  /playbook-hook/registry/sources/secrets              (every digest, isShare
 **Why it is shaped this way.** Hooks carry metadata, never measurements (no counts, no durations):
 those are metrics, and sending them would make traffic grow with the work instead of with changes.
 
+**playbook-u11**
+
 ## Operating schedulers of every service from one panel (2026-11-08)
 
 **Situation.** Jobs run in many services. An operator wants to see every job and its last runs,
@@ -88,6 +90,8 @@ POST /playbook-hook/registry/scheduler/stop-all   { "service": "billing", "reaso
 every command keeps one route; the one `DELETE` takes it as `?service=`, as Leyyo reads a
 `DELETE`'s input.
 
+**playbook-u12**
+
 ## Only the server may write commands; services may only report (2026-11-15)
 
 **Situation.** Every service polls the command channels. If any service could post to
@@ -109,6 +113,8 @@ services report with `HOOK_TOKENS` / `HOOK_API_KEYS`, and only operator credenti
 - No "open by accident" in production: missing credentials stop the start, not the first request.
 - The audit finding (3, 5.1) that a post to a command channel was relayed to every service is
   closed by construction, not by a convention.
+
+**playbook-u13**
 
 ## Signed commands and signed reports (decided 2026-11-15)
 
@@ -137,6 +143,8 @@ openssl rand -base64 48                           # HUB_REPORT_KEY of the server
 - A pod that polls late never applies an old command (replay window of 5 minutes).
 - The same protection over HTTP and over a broker.
 
+**playbook-u14**
+
 ## One contract over HTTP polls or a broker (2026-11-08)
 
 **Situation.** Some services can reach the central server only over HTTP; others already share a
@@ -159,6 +167,8 @@ server, `brokerHookTransport` and `brokerHookReplier`. A service switches with o
 - Request/reply over both transports, with a refusal revived as its Leyyo error class on the
   client side.
 - Modules never touch a route or a topic, so a new transport changes no module.
+
+**playbook-u15**
 
 ## Areas plug in as modules on a plumbing that knows none (2026-11-08)
 
@@ -186,6 +196,8 @@ creates one.
 - Wire data is checked field by field; a malformed event is dropped with a warning, never trusted
   from its type.
 
+**playbook-u16**
+
 ## Bounded memory, with every drop counted (2026-11-08)
 
 **Situation.** Pod names change on every deployment. A registry keyed by pod grows forever unless
@@ -210,6 +222,8 @@ read prunes too; what is dropped is logged and counted (`dropped` of `hookChanne
 **Why it is shaped this way.** It is a reference of the contract, not a product: everything is in
 memory, and one process serves everything. Persistence is planned (below).
 
+**playbook-u17**
+
 ## Modules for entity search documents and i18n texts (planned, todo [1])
 
 Planned: two more modules on `hookChannels`. The entity module takes the search documents of
@@ -217,21 +231,29 @@ leyyo/entity-mono, which are sent with `deliver` instead of `emit` (the sender w
 so they are never lost); the i18n module takes the texts of the services. Left for the end of the
 leyyo work.
 
+**playbook-u18**
+
 ## Persistence and replicas (planned, todo [3])
 
 Planned: keep the registry and the channels in a store and share the shared-poll cursors between
 replicas, so a restart forgets nothing and the server can run as more than one pod. Today a
 restart forgets every connection, job, run and queued command.
 
+**playbook-u19**
+
 ## Kafka as the hook broker (planned, todo [4])
 
 Planned: `HOOK_BROKER_DRIVER=kafka` through `@leyyo/broker-kafka`. Today the broker side supports
 NATS and RabbitMQ; Kafka was left out because of its native module.
 
+**playbook-u20**
+
 ## Tracing the playbook services (planned, todo [5])
 
 Planned: load `@leyyo/app-otel` in the playbook services, so the examples also show a span per
 handler with the same attribute names in logs and spans.
+
+**playbook-u21**
 
 ## The orders example shows DI and the test kit (2026-11-19)
 
@@ -253,3 +275,5 @@ input)` runs the handler through its checks, validation and output whitelist wit
 **What it brings.** No port, no `startOnFreePort` and no list of seven resets: stopping the test
 application runs every reset registered in `testResets`. The override reads like Nest's, and the
 same file shows a call with and without the `Api-Key` the check reads.
+
+**playbook-u22**

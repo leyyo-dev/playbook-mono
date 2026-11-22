@@ -42,7 +42,7 @@ export interface LoggerLevel {
 type LoggerLevelInput = Omit<LoggerLevel, 'setAt'>;
 
 /** A change the server wrote on `logger.levels-changed`. */
-interface LoggerLevelsCommand {
+export interface LoggerLevelsCommand {
   readonly channel: string;
   readonly service?: string;
   readonly version: number;
