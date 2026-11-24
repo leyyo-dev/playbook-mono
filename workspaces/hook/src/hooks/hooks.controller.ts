@@ -28,7 +28,6 @@ const SENDER: HookSender = { transport: 'http' };
 export class HooksController {
   /** `POST /leyyo/hooks/{channel}`: takes an event (204). */
   @Post('/:channel')
-  @Status(204)
   @RawInput()
   @Output('undefined')
   async send(request: HttpRequest): Promise<void> {

@@ -8,6 +8,7 @@ import {
   logger,
   systemInfo,
   UnprocessableContentError,
+  ValidationError,
 } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { errorHub, hubAreas } from '@leyyo/app-hub';
@@ -192,7 +193,7 @@ describe('acting on an error, without a deploy', () => {
     );
     await assert.rejects(
       server.client().put('/registry/errors/rules', { name: DECLINED, level: 'loud' }),
-      UnprocessableContentError,
+      ValidationError,
     );
     for (const channel of ['errors.watch-changed', 'errors.alerted']) {
       await assert.rejects(

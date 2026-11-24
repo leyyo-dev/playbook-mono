@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/playbook-orders",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "private": true,
   "description": "An orders API that shows the API documents of Leyyo: OpenAPI with seeded samples of every parameter, body and answer, and Swagger UI",
   "keywords": [
@@ -12,13 +12,13 @@
     "x-bare-app",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/playbook-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/playbook-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/playbook-mono/issues"
+    "url": "https://github.com/leyyo-dev/playbook-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/playbook-mono.git",
+    "url": "git+https://github.com/leyyo-dev/playbook-mono.git",
     "directory": "workspaces/orders"
   },
   "license": "ISC",

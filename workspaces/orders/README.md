@@ -96,7 +96,7 @@ them.
 
 The tests run on the test kit of Leyyo (`@leyyo/test`), with no port and no network, and draw
 their customers, cities and orders from Velo, the made-up bicycle shop of `@leyyo/test-velo`
-([Velo is made up](https://github.com/leyyonet/test-mono/blob/main/docs/velo.md)):
+([Velo is made up](https://github.com/leyyo-dev/test-mono/blob/main/docs/velo.md)):
 
 ```ts
 const app = vitestKit.useTestApp({

@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { BadRequestError, hub, logger, systemInfo, UnprocessableContentError } from '@leyyo/core';
+import {
+  BadRequestError,
+  hub,
+  logger,
+  systemInfo,
+  UnprocessableContentError,
+  ValidationError,
+} from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { hubAreas } from '@leyyo/app-hub';
 import { logLevels } from '@leyyo/log-levels';
@@ -115,7 +122,7 @@ describe('debugging one class in production, now', () => {
       put({ key: ORDER_SERVICE, level: 'debug', until: '2020-01-01T00:00:00Z' }),
       BadRequestError,
     );
-    await assert.rejects(put({ key: ORDER_SERVICE, level: 'loud' }), UnprocessableContentError);
+    await assert.rejects(put({ key: ORDER_SERVICE, level: 'loud' }), ValidationError);
   });
 });
 

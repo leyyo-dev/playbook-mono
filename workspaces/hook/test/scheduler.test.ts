@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { systemInfo, UnprocessableContentError } from '@leyyo/core';
+import { systemInfo, UnprocessableContentError, ValidationError } from '@leyyo/core';
 import {
   BaseScheduler,
   SCHEDULER_COMMAND_CHANNELS,
@@ -211,7 +211,7 @@ describe('commands name their target service', () => {
   test('[playbook-t103] stop-all requires its service, and stops only the jobs of that service', async () => {
     await assert.rejects(
       server.client().post('/registry/scheduler/stop-all', { reason: 'everything' }),
-      UnprocessableContentError,
+      ValidationError,
     );
     await server.client().post('/registry/scheduler/stop-all', { service: 'orders', reason: 'a' });
     await server.client().post('/registry/scheduler/stop-all', { service: own, reason: 'b' });
