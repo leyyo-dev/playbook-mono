@@ -58,6 +58,13 @@ const MODES: readonly string[] = ['shared', 'broadcast'] satisfies readonly Hook
  * channels it writes itself (the commands, `reserve`) never take a service's post, so a service
  * cannot slip a command into them for the others to poll.
  */
+/**
+ * The ends of the downstream command channels of every area (`docs/hooks.md` of leyyo/common-mono,
+ * 7.4): only the central application sends them, so a holder of a hook token never posts one
+ * (pausing every reader of the services), whether or not a module reserved the channel.
+ */
+const SERVER_ONLY_ENDS: readonly string[] = ['.pause-reader', '.resume-reader'];
+
 class HookChannels {
   private readonly _reserved = new Set<string>();
   private readonly _events = new Map<string, HookEventHandler[]>();
@@ -127,6 +134,11 @@ class HookChannels {
     this._reserved.add(channel);
   }
 
+  /** Whether only the server writes the channel: reserved, or a downstream command of an area. */
+  private _isReserved(channel: string): boolean {
+    return this._reserved.has(channel) || SERVER_ONLY_ENDS.some((end) => channel.endsWith(end));
+  }
+
   /** The channels only the server writes. */
   get reservedChannels(): readonly string[] {
     return [...this._reserved];
@@ -169,14 +181,15 @@ class HookChannels {
    * Takes an event: keeps it on its channel (so it can be polled) and hands it to the channel's
    * handlers, in order, without its signature. A channel without handlers is kept all the same,
    * as a relay channel between services: at most `HOOK_MAX_RELAY_CHANNELS` of them, the least
-   * recently written one dropped first. A reserved channel (`reserve`) takes no post.
+   * recently written one dropped first. A reserved channel (`reserve`) takes no post, nor does a
+   * downstream command of an area (`{area}.pause-reader`, `{area}.resume-reader`).
    * @throws {HookChannelInvalidError} for a malformed channel; {HookChannelReservedError} for a
    * reserved one; {HookReportRefusedError} for an event not signed with `HUB_REPORT_KEY` while it
    * is set; what a handler throws.
    */
   async take(channel: string, data: unknown, sender: HookSender): Promise<void> {
     this.check(channel);
-    if (this._reserved.has(channel)) {
+    if (this._isReserved(channel)) {
       log.warn('a post to a channel only the server writes is refused', {
         channel,
         transport: sender.transport,

@@ -4,6 +4,7 @@ import { config } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { hookChannels, RegistryPruner, schedulerRegistry, sourceRegistry } from '../src/index.ts';
 import type { HookSender } from '../src/hooks/hook-channels.ts';
+import { HookChannelReservedError } from '../src/hooks/errors/hook-channel-reserved.error.ts';
 
 const SENDER: HookSender = { transport: 'http' };
 const MINUTE = 60_000;
@@ -197,5 +198,14 @@ describe('the pruner', () => {
     assert.equal(pruner.isRunning, true);
     pruner.stop();
     assert.equal(pruner.isRunning, false);
+  });
+});
+
+describe('the downstream commands of an area', () => {
+  test('[playbook-t128] a post to {area}.pause-reader or {area}.resume-reader is refused: only the server sends them', async () => {
+    for (const channel of ['broker.pause-reader', 'queue.resume-reader']) {
+      const error = await testTool.rejectionOf(() => hookChannels.take(channel, {}, SENDER));
+      assert.ok(error instanceof HookChannelReservedError);
+    }
   });
 });
