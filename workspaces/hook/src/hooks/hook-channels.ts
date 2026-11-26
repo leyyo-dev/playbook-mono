@@ -196,7 +196,7 @@ class HookChannels {
       });
       throw new HookChannelReservedError(channel);
     }
-    const opened = this._opened(channel, data);
+    const opened = await this._opened(channel, data);
     this._log.append(channel, data, this._limits(), !this._events.has(channel));
     for (const handler of this._events.get(channel) ?? []) {
       await handler(opened, sender);
@@ -215,7 +215,7 @@ class HookChannels {
     if (handler === undefined) {
       throw new HookChannelUnknownError(channel);
     }
-    const answer: unknown = await handler(this._opened(channel, data), sender);
+    const answer: unknown = await handler(await this._opened(channel, data), sender);
     return this._isRecord(answer) ? this._signed(channel, answer) : answer;
   }
 
@@ -228,7 +228,7 @@ class HookChannels {
    */
   async write(channel: string, data: object): Promise<void> {
     this.check(channel);
-    const signed = this._signed(channel, data);
+    const signed = await this._signed(channel, data);
     this._log.append(channel, signed, this._limits());
     for (const writer of this._writers) {
       try {
@@ -285,17 +285,17 @@ class HookChannels {
   }
 
   /** `data` signed for `channel` with `HUB_SIGNING_KEY`; as it is without the key. */
-  private _signed(channel: string, data: object): object {
+  private _signed(channel: string, data: object): Promise<object> {
     const key = config.isLoaded ? config.get(HubConfig).signingKey : undefined;
-    return key === undefined || key === '' ? data : hubSigning.sign(channel, data);
+    return key === undefined || key === '' ? Promise.resolve(data) : hubSigning.sign(channel, data);
   }
 
   /**
    * What a service sent up, without its signature, when it holds (or no `HUB_REPORT_KEY` is set).
    * @throws {HookReportRefusedError}
    */
-  private _opened(channel: string, data: unknown): unknown {
-    const opened = hubSigning.openReport(channel, data);
+  private async _opened(channel: string, data: unknown): Promise<unknown> {
+    const opened = await hubSigning.openReport(channel, data);
     if (!opened.ok) {
       throw new HookReportRefusedError(channel, opened.reason);
     }

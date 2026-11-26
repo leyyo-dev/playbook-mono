@@ -42,7 +42,7 @@ describe('signing on the hook server', () => {
     const polled = hookChannels.poll('demo.signed-command', { mode: 'broadcast' });
     const [item] = polled.items;
     testMatch.same(written, [item]);
-    testMatch.like(hubSigning.open('demo.signed-command', item, { current: PUBLIC }), {
+    testMatch.like(await hubSigning.open('demo.signed-command', item, { current: PUBLIC }), {
       ok: true,
       isSigned: true,
       data: { version: 1, on: ['a'] },
@@ -59,7 +59,7 @@ describe('signing on the hook server', () => {
     await assert.rejects(refused, testMatch.error({ params: { reason: 'unsigned' } }));
     await hookChannels.take(
       'demo.reported',
-      hubSigning.signReport('demo.reported', { n: 2 }),
+      await hubSigning.signReport('demo.reported', { n: 2 }),
       SENDER,
     );
     testMatch.same(taken, [{ n: 2 }]);
@@ -69,10 +69,10 @@ describe('signing on the hook server', () => {
     hookChannels.onRequest('demo.state', () => ({ version: 3 }));
     const answer = await hookChannels.answer(
       'demo.state',
-      hubSigning.signReport('demo.state', {}),
+      await hubSigning.signReport('demo.state', {}),
       SENDER,
     );
-    testMatch.like(hubSigning.open('demo.state', answer, { current: PUBLIC }), {
+    testMatch.like(await hubSigning.open('demo.state', answer, { current: PUBLIC }), {
       ok: true,
       data: { version: 3 },
     });

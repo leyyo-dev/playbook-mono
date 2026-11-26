@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/playbook-hook",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "private": true,
   "description": "The reference server of Leyyo's hooks: the other side of the hook transports for every area, one module per area",
   "keywords": [
@@ -53,15 +53,15 @@
     "@leyyo/broker-nats": "^2.0.0",
     "@leyyo/broker-rabbitmq": "^2.0.0",
     "@leyyo/common-http": "^2.0.0",
-    "@leyyo/core": "^2.0.77",
+    "@leyyo/core": "^2.0.106",
     "@leyyo/http": "^2.0.0",
-    "@leyyo/scheduler": "^2.0.13",
+    "@leyyo/scheduler": "^2.0.26",
     "@leyyo/server": "^2.0.0",
     "@leyyo/server-node": "^2.0.0",
     "@leyyo/webhook": "^0.1.4"
   },
   "devDependencies": {
-    "@leyyo/app-hub": "^2.0.5",
+    "@leyyo/app-hub": "^2.0.13",
     "@leyyo/app-types": "^2.0.0",
     "@leyyo/http-axios": "^2.0.0",
     "@leyyo/log-levels": "^2.0.3",

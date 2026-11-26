@@ -96,7 +96,7 @@ describe('acting on an error, without a deploy', () => {
       testMatch.like(countOf(DECLINED), {
         rule: DECLINED,
         messages: 1,
-        pods: [systemInfo.hostname],
+        pods: [systemInfo.instance],
         last: { message: 'the payment of o-1 was declined', params: { orderId: 'o-1' } },
       });
       const line = lines.find((l) => l.message === 'error raised in a service');

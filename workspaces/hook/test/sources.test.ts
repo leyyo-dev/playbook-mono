@@ -52,7 +52,7 @@ describe('the data-source module', () => {
     await until(() => of() !== undefined);
     testMatch.like(of(), {
       service,
-      pod: systemInfo.hostname,
+      pod: systemInfo.instance,
       area: 'sql',
       tech: 'sqlite',
       name: 'reports',
