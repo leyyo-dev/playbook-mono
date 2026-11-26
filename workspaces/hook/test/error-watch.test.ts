@@ -9,6 +9,7 @@ import {
   systemInfo,
   UnprocessableContentError,
   ValidationError,
+  defineNamespace,
 } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { errorHub, hubAreas } from '@leyyo/app-hub';
@@ -20,10 +21,12 @@ import type {
 } from '../src/error-watch/error-watch-registry.ts';
 import { startServer, until, type TestServer } from './server.ts';
 
+/** The FQN prefix of the errors of this test file. */
+const FQN = defineNamespace('velo.orders');
+
 /** An error of Velo's orders service, the one the operator watches. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'the payment of {{orderId}} was declined',
-  fqn: 'velo.orders.PaymentDeclinedError',
 })
 class PaymentDeclinedError extends UnprocessableContentError {
   constructor(orderId: string) {
