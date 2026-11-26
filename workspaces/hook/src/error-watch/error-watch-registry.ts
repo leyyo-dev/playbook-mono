@@ -1,4 +1,4 @@
-import { config, logger } from '@leyyo/core';
+import { BaseError, config, logger } from '@leyyo/core';
 import { RegistryConfig } from '../config/registry.config.ts';
 import type { ErrorRuleLevel } from './error-rule-level.ts';
 import { HookLimitReachedError } from '../hooks/errors/hook-limit-reached.error.ts';
@@ -15,6 +15,36 @@ const ERROR_WATCH_CHANNELS = {
   /** Written by the server only: an alert of a rule, for a notifier or the panel to poll. */
   alerted: 'errors.alerted',
 } as const;
+
+/** An alert as the server writes it on `errors.alerted` and hands it to the notifiers. */
+export interface ErrorAlert {
+  readonly service: string;
+  readonly name: string;
+  /** The rule whose count was reached. */
+  readonly rule: string;
+  /** The errors counted in the window. */
+  readonly count: number;
+  readonly withinMs: number;
+  /** The errors of the service and name since the count began. */
+  readonly total: number;
+  /** The message of the last error. */
+  readonly message: unknown;
+  readonly lastAt: string;
+  /** When the alert was written, ISO 8601. */
+  readonly at: string;
+}
+
+/**
+ * Delivers the alerts outside the hook server: a webhook (`webhookErrorAlertNotifier`), a chat
+ * message, a ticket. `errorWatchRegistry.addNotifier(notifier)` adds one; each alert reaches every
+ * notifier, after it was written on `errors.alerted`.
+ */
+export interface ErrorAlertNotifier {
+  /** For logs: `webhook:ops`. */
+  readonly name: string;
+  /** Delivers one alert; a failure is logged, never retried here (a webhook retries itself). */
+  notify(alert: ErrorAlert): Promise<void>;
+}
 
 /** An alert of a rule: `count` errors of a service within `withinMs`. */
 export interface ErrorAlertRule {
@@ -150,6 +180,7 @@ class ErrorWatchRegistry {
   private readonly _counts = new Map<string, CountState>();
   private _version = 0;
   private _isRegistered = false;
+  private _notifiers: readonly ErrorAlertNotifier[] = [];
   private _dropped: ErrorWatchDropped = { counts: 0, malformed: 0 };
 
   /** Registers the errors area on the plumbing; once. */
@@ -324,8 +355,19 @@ class ErrorWatchRegistry {
     return this._dropped;
   }
 
-  /** Forgets every rule and count, the version and the counts dropped. Only for tests. */
+  /**
+   * Adds a notifier that delivers every alert outside the hook server; answers what removes it.
+   */
+  addNotifier(notifier: ErrorAlertNotifier): () => void {
+    this._notifiers = [...this._notifiers, notifier];
+    return () => {
+      this._notifiers = this._notifiers.filter((n) => n !== notifier);
+    };
+  }
+
+  /** Forgets every rule and count, the version, the counts dropped and the notifiers. Only for tests. */
   $testReset(): void {
+    this._notifiers = [];
     this._rules.clear();
     this._counts.clear();
     this._version = 0;
@@ -432,7 +474,7 @@ class ErrorWatchRegistry {
     state.hasAlerted = true;
     const alertedAt = new Date(now).toISOString();
     state.view = { ...state.view, alertedAt };
-    const alerted = {
+    const alerted: ErrorAlert = {
       service: state.view.service,
       name: state.view.name,
       rule: rule.name,
@@ -443,8 +485,18 @@ class ErrorWatchRegistry {
       lastAt: state.view.lastAt,
       at: alertedAt,
     };
-    log.error('error alert', alerted);
+    log.error('error alert', { ...alerted });
     await hookChannels.write(ERROR_WATCH_CHANNELS.alerted, alerted);
+    // Not awaited: a slow or failing notifier never holds the errors that come in.
+    for (const notifier of this._notifiers) {
+      notifier.notify(alerted).catch((e: unknown) => {
+        log.warn('an error alert could not be delivered', BaseError.cast(e), {
+          notifier: notifier.name,
+          service: alerted.service,
+          name: alerted.name,
+        });
+      });
+    }
   }
 
   private _maxRules(): number {

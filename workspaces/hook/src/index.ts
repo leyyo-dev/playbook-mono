@@ -10,6 +10,7 @@ import { sourceRegistry } from './sources/source-registry.ts';
 
 export { HookAppSetup } from './app-setup.service.ts';
 export { ErrorWatchController } from './error-watch/error-watch.controller.ts';
+export type { ErrorAlert, ErrorAlertNotifier } from './error-watch/error-watch-registry.ts';
 export { HookBroker } from './hooks/hook-broker.service.ts';
 export { hookChannels } from './hooks/hook-channels.ts';
 export { HooksController } from './hooks/hooks.controller.ts';

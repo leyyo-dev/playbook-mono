@@ -227,6 +227,13 @@ its service (`errors.watched`). Nothing is deployed. On each `errors.raised` the
 - with `alertCount` and `alertWithinMs`, writes `errors.alerted` once that many errors of a
   service and name came within the time (one alert per window), for a notifier or the panel to
   poll (`GET /leyyo/hooks/errors.alerted`) and logs it at `error`.
+- hands every alert to the notifiers added with `errorWatchRegistry.addNotifier(...)`, after it was
+  written, without waiting for them (a failing one is logged): `webhookErrorAlertNotifier({ owner })`
+  of `src/error-watch/webhook-alert-notifier.ts` (imported only where it is used, since
+  `@leyyo/webhook` needs the key ring of `@leyyo/protect`)
+  sends it as the webhook `errors.error-alerted` through `@leyyo/webhook` (signed, kept and tried
+  again) to the endpoints of `owner`; a chat or a ticket system without webhooks gets a notifier
+  of its own (`ErrorAlertNotifier`: `name`, `notify(alert)`).
 
 A rule removed for every service turns its name off everywhere, then on again for the services
 that keep a rule of their own for it; the versions are the time in ms (or one more), so they go on
