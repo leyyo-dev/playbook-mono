@@ -1,4 +1,11 @@
-import { BadRequestError, config, logger, type LogLevel } from '@leyyo/core';
+import {
+  backgroundWork,
+  BadRequestError,
+  config,
+  logger,
+  type LogLevel,
+  type StopWork,
+} from '@leyyo/core';
 import { RegistryConfig } from '../config/registry.config.ts';
 import { HookLimitReachedError } from '../hooks/errors/hook-limit-reached.error.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
@@ -104,7 +111,8 @@ class LoggerRegistry {
   private readonly _declared = new Map<string, DeclaredLoggers>();
   private _version = 0;
   private _isRegistered = false;
-  private _timer: ReturnType<typeof setTimeout> | undefined;
+  /** Cancels the planned expiry of the next `until`. */
+  private _cancelExpiry: StopWork | undefined;
   private _dropped: LoggerDropped = { declarations: 0, expired: 0 };
 
   /** Registers the logger area on the plumbing; once. */
@@ -272,8 +280,8 @@ class LoggerRegistry {
     this._declared.clear();
     this._version = 0;
     this._dropped = { declarations: 0, expired: 0 };
-    clearTimeout(this._timer);
-    this._timer = undefined;
+    this._cancelExpiry?.();
+    this._cancelExpiry = undefined;
   }
 
   private _isExpired(level: LoggerLevel, now: number): boolean {
@@ -313,10 +321,14 @@ class LoggerRegistry {
     return { channel, ...command, queuedAt: new Date().toISOString() };
   }
 
-  /** Sets the timer of the next `until`; it never keeps the process alive. */
+  /**
+   * Plans the expiry of the next `until` on `backgroundWork` of `@leyyo/core` (it never keeps the
+   * process alive). The expiry writes to the channels, so it is deferred work: the application's
+   * stop waits for it before the channels close.
+   */
   private _arm(): void {
-    clearTimeout(this._timer);
-    this._timer = undefined;
+    this._cancelExpiry?.();
+    this._cancelExpiry = undefined;
     const next = Math.min(
       ...this.levels().map((l) =>
         l.until === undefined ? Number.POSITIVE_INFINITY : Date.parse(l.until),
@@ -325,15 +337,17 @@ class LoggerRegistry {
     if (!Number.isFinite(next)) {
       return;
     }
-    this._timer = setTimeout(
-      () => {
-        this.expire().catch((e: unknown) => {
-          log.warn('expiring logger levels failed', e);
-        });
-      },
+    this._cancelExpiry = backgroundWork.retryLater(
+      'leyyo.playbook.hook.LoggerRegistry.expire',
       Math.min(Math.max(0, next - Date.now()), MAX_TIMER_MS),
+      () => {
+        backgroundWork.defer(
+          this.expire().catch((e: unknown) => {
+            log.warn('expiring logger levels failed', e);
+          }),
+        );
+      },
     );
-    this._timer.unref();
   }
 }
 

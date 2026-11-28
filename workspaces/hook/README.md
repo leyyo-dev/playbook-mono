@@ -86,7 +86,10 @@ A channel no module handles is a relay between services (one sends, another poll
 makes a channel. A dropped group, or a broadcast cursor ahead of its channel (the channel was
 dropped and made anew, or the server restarted), reads again from the oldest item kept: an item
 may come twice, never be skipped. `RegistryPruner` prunes every `REGISTRY_PRUNE_INTERVAL_MS`
-(1 minute; the timer is `unref`'d and stops at shutdown), and every read prunes too. A pod that
+(1 minute; a loop of `backgroundWork` of `@leyyo/core` that never keeps the process alive and
+stops at shutdown), and every read prunes too. The expiry of logger levels that a prune or the
+level's `until` starts writes to the channels, so it is deferred work: the stop of the application
+waits for it before the channels close. A pod that
 dies without closing its connections leaves them open until `REGISTRY_MAX_CONNECTIONS` pushes them
 out: the data-source events have no heartbeat.
 
@@ -247,8 +250,9 @@ operator sets a level for a class (its logger name, an FQN) or a namespace (`pre
 pod of one service or of every service, optionally until a time (`PUT /registry/logger/levels`).
 It goes down at once on `logger.levels-changed`, and a pod that starts takes the whole state of
 its service on `logger.levels` (`HUB_LOGGER_SHOULD_FETCH_ON_START`, on by default), so the level
-holds across restarts. When its `until` comes the server removes it on every pod (a timer of its
-own, and the pruner). A service's own level wins over one for every service on its pods; removing
+holds across restarts. When its `until` comes the server removes it on every pod (a planned
+expiry on `backgroundWork` of `@leyyo/core`, and the pruner; the stop of the application waits
+for an expiry still writing). A service's own level wins over one for every service on its pods; removing
 it sends the one for every service back. The server keeps the levels in memory like the
 scheduler module: a restart of the server forgets them (todo [3]).
 

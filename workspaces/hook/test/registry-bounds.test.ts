@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config } from '@leyyo/core';
+import { backgroundWork, config } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { hookChannels, RegistryPruner, schedulerRegistry, sourceRegistry } from '../src/index.ts';
 import type { HookSender } from '../src/hooks/hook-channels.ts';
@@ -186,18 +186,27 @@ describe('the channels are bounded', () => {
 });
 
 describe('the pruner', () => {
-  test('[playbook-t94] prunes on its timer while nobody reads, and stops', () => {
+  test('[playbook-t94] prunes on its timer while nobody reads, and stops', async () => {
     const pruner = new RegistryPruner();
     pruner.start();
     deploy('billing', 1, 1);
     sourceRegistry.opened(opened('p-1', 'main'), SENDER);
     sourceRegistry.closed(opened('p-1', 'main'), SENDER);
-    vi.advanceTimersByTime(61 * MINUTE);
+    // Async: a tick of `backgroundWork.every` ends in a microtask; until then the next one skips.
+    await vi.advanceTimersByTimeAsync(61 * MINUTE);
     assert.equal(schedulerRegistry.dropped.silentPods, 1);
     assert.equal(sourceRegistry.dropped.closed, 1);
     assert.equal(pruner.isRunning, true);
     pruner.stop();
     assert.equal(pruner.isRunning, false);
+  });
+
+  test('[playbook-t131] the expiry of the logger levels a prune starts is pending work the stop waits for', async () => {
+    const pruner = new RegistryPruner();
+    pruner.prune();
+    assert.equal(backgroundWork.pending, 1);
+    await backgroundWork.settle();
+    assert.equal(backgroundWork.pending, 0);
   });
 });
 
