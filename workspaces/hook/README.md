@@ -313,7 +313,7 @@ to `leyyo.{channel}`; `brokerHookReplier` answers the request channels on
 `leyyo.{channel}.reply` with a `HookReply` of `@leyyo/core`. A refusal over the broker is what
 `hookReplyTool.fail` of `@leyyo/core` makes of it: a 4xx Leyyo error as it is, any other failure
 as a bare `InternalServerError` (the server logs the cause). The driver reads its
-own keys (`BROKER_NATS_*`, `BROKER_RABBITMQ_*`; `my-nats` and `my-rabbitmq` of the Docker
+own keys (`BROKER_NATS_*`, `BROKER_RABBITMQ_*`; `ly-nats` and `ly-rabbitmq` of the leyyo
 catalog).
 
 ## Environment
