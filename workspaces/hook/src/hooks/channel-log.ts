@@ -70,7 +70,8 @@ const log = logger.named('leyyo.playbook.hook.ChannelLog');
  * Bounded: each channel keeps `retention` items; at most `maxRelayChannels` channels that no module
  * handles are kept (a caller may send to any name); each channel keeps at most `maxGroups` groups,
  * and a group not polled for `groupIdleMs` is dropped. A poll never creates a channel or keeps a
- * group of a channel that has no items. What is dropped is logged and counted (`dropped`); a
+ * group of a channel that has no items. A dropped channel or group is logged and counted (`dropped`); items
+ * past `retention` go without either. A
  * dropped group that polls again starts at the oldest item kept, as a new group does.
  */
 export class ChannelLog {

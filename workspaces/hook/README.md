@@ -53,7 +53,8 @@ plumbing that knows no area:
 
 A module registers on the plumbing with `hookChannels.onEvent(channel, handler)` and
 `hookChannels.onRequest(channel, handler)`, and queues commands with
-`hookChannels.write(channel, data)`; it never touches a route or a topic.
+`hookChannels.write(channel, data)`; it never touches the routes of `/leyyo/hooks` or a broker
+topic (playbook-t133). Its own routes are those of its registry API.
 
 The scheduler module takes the command channels (`SCHEDULER_COMMAND_CHANNELS`) and the command
 types from `@leyyo/scheduler`. Importing the package starts no scheduler here: without a job and a
@@ -65,8 +66,10 @@ forgets every connection, job, run and queued command, and one process serves ev
 state shared between replicas).
 
 **Everything it keeps is bounded**, by count or by age, with the defaults below (see
-[Environment](#environment)); what is dropped is logged and counted (`dropped` of
-`hookChannels`, `schedulerRegistry` and `sourceRegistry`), never silently. Pod names change on
+[Environment](#environment)); what a bound forgets is logged and counted (`dropped` of
+`hookChannels`, `schedulerRegistry` and `sourceRegistry`), with two exceptions: a run over
+`REGISTRY_MAX_RUNS` is only counted (`dropped.runs`), and the items of a channel past
+`HOOK_RETENTION` go without either. Pod names change on
 every Kubernetes deployment, so nothing keyed by a pod may live as long as the server.
 
 | What                            | Bound                                                                                                                                |
@@ -83,9 +86,9 @@ every Kubernetes deployment, so nothing keyed by a pod may live as long as the s
 | declared logger names           | `REGISTRY_MAX_LOGGER_NAMES` (10 000) over every service; the service that declared least recently first                              |
 
 A channel no module handles is a relay between services (one sends, another polls); a poll never
-makes a channel. A dropped group, or a broadcast cursor ahead of its channel (the channel was
+makes a channel (playbook-t34). A dropped group, or a broadcast cursor ahead of its channel (the channel was
 dropped and made anew, or the server restarted), reads again from the oldest item kept: an item
-may come twice, never be skipped. `RegistryPruner` prunes every `REGISTRY_PRUNE_INTERVAL_MS`
+may come twice, never be skipped (playbook-t35, playbook-t37). `RegistryPruner` prunes every `REGISTRY_PRUNE_INTERVAL_MS`
 (1 minute; a loop of `backgroundWork` of `@leyyo/core` that never keeps the process alive and
 stops at shutdown), and every read prunes too. The expiry of logger levels that a prune or the
 level's `until` starts writes to the channels, so it is deferred work: the stop of the application
@@ -119,7 +122,7 @@ kebab-case):
 - `mode=broadcast`: the items after `after` (all the kept ones without it) and the next `cursor`;
   nothing is kept per instance.
 - `mode=shared`: the server keeps one cursor per channel and `group` and moves it past the items
-  before answering, so each item reaches one poll of the group (at most once); polls are served
+  before answering, so each item reaches one poll of the group (at most once; playbook-t32, playbook-t68); polls are served
   one after the other. A group seen the first time starts at the oldest item kept, as a first
   broadcast poll does. `instance` is only for bookkeeping.
 - Without a `mode` (an older transport): a poll with a `group` is `shared`, one without reads by
@@ -189,7 +192,7 @@ input of a `DELETE`. The queued command carries it, and a scheduler of another s
 The body was chosen over the path so every command keeps one route, with the target as one more
 field of the command it fills.
 
-- `stop-all` and `start-all` **require** it (422 without it): one call never stops every service.
+- `stop-all` and `start-all` **require** it (422 without it): one call never stops every service (playbook-t103).
   To stop them all, call it once per service of `GET /registry/scheduler/services`.
 - A trigger without it goes to the only known service that declares the job; when the server
   knows no such service (it was restarted, or several services declare the job) it is refused
@@ -282,7 +285,7 @@ a route reached without a start answers 401. Every route of the application is c
 registry API too (it shows digests and queues commands).
 
 The services send their events with `HOOK_TOKENS`; every service holds one, so they never queue
-commands. Only an operator credential (the panel) passes the routes that queue a command
+commands (playbook-t75). Only an operator credential (the panel) passes the routes that queue a command
 (`HookOperatorAuth`: every route of `SchedulerJobsController`, `cancel`, `clear`, `stop-all`,
 `start-all` of `SchedulerRegistryController`, and the `PUT` and `DELETE` routes of the error rules
 and the logger levels); a service token gets 401 there (audit 3, 5.1,
@@ -306,7 +309,7 @@ openssl rand -base64 48                           # HUB_REPORT_KEY of the server
 ```
 
 A service drops a command signed longer ago than `HUB_SIGNATURE_MAX_AGE_MS` (5 minutes), so a pod
-that polls late never applies an old one.
+that polls late never applies an old one (playbook-t134).
 
 ## The broker side
 

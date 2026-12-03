@@ -4,7 +4,8 @@ import { FQN } from '../namespace.ts';
 /**
  * How much the registries keep (`REGISTRY_*`): pod names change on every deployment, so the pods,
  * connections and runs they learn of are forgotten by age and by count, never kept for the life
- * of the server. What is forgotten is logged and counted (`dropped` of each registry). The values
+ * of the server. What is forgotten is logged and counted (`dropped` of each registry);
+ * a run over `REGISTRY_MAX_RUNS` is only counted. The values
  * are clamped to at least 1.
  */
 @Config(FQN.of('RegistryConfig'), { prefix: 'REGISTRY' })

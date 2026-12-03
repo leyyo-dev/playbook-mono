@@ -54,6 +54,8 @@ export async function startServer(
   const client = (auth: { token?: string; apiKey?: string } = {}): HttpClient =>
     new HttpClient({
       baseUrl,
+      // A service of the same system: its errors are revived as their own classes.
+      audience: 'internal',
       shouldSendCorrelationId: false,
       headers: auth.apiKey === undefined ? {} : { 'Api-Key': auth.apiKey },
       ...(auth.token === undefined ? {} : { tokenProvider: () => auth.token }),

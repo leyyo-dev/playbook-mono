@@ -12,6 +12,8 @@ const REPORT = 'r'.repeat(40);
 const pair = generateKeyPairSync('ed25519');
 const PRIVATE = pair.privateKey.export({ type: 'pkcs8', format: 'pem' });
 const PUBLIC = pair.publicKey.export({ type: 'spki', format: 'pem' });
+/** `HUB_SIGNATURE_MAX_AGE_MS` by default: 5 minutes. */
+const MAX_AGE_MS = 5 * 60_000;
 
 beforeEach(() => {
   config.load({
@@ -76,5 +78,22 @@ describe('signing on the hook server', () => {
       ok: true,
       data: { version: 3 },
     });
+  });
+  test('[playbook-t134] a command this server signed is refused as expired when a pod opens it past HUB_SIGNATURE_MAX_AGE_MS', async () => {
+    const before = Date.now();
+    await hookChannels.write('demo.fresh-command', { version: 1 });
+    await hookChannels.write('demo.late-command', { version: 2 });
+    const after = Date.now();
+    const [fresh] = hookChannels.poll('demo.fresh-command', { mode: 'broadcast' }).items;
+    const [late] = hookChannels.poll('demo.late-command', { mode: 'broadcast' }).items;
+    const keys = { current: PUBLIC };
+    testMatch.like(
+      await hubSigning.open('demo.fresh-command', fresh, keys, before + MAX_AGE_MS - 1_000),
+      { ok: true, data: { version: 1 } },
+    );
+    testMatch.same(
+      await hubSigning.open('demo.late-command', late, keys, after + MAX_AGE_MS + 1_000),
+      { ok: false, reason: 'expired' },
+    );
   });
 });

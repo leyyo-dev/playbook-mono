@@ -58,7 +58,7 @@ only its own orders; another customer's order is a 404.
 
 An `Idempotency-Key` belongs to the customer that sent it: the same key with the same order gives
 the first order again, the same key with another order is 422 `IdempotencyKeyReusedError`, and
-two customers never share a key. The documents (`/infra/openapi.json`, `/infra/openapi`) stay
+two customers never share a key (playbook-t118). The documents (`/infra/openapi.json`, `/infra/openapi`) stay
 open.
 
 ## The samples
