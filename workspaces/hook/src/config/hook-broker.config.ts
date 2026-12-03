@@ -10,7 +10,9 @@ import type { HookBrokerDriver } from '../hook-broker-driver.ts';
 @Config(FQN.of('HookBrokerConfig'), { prefix: 'HOOK_BROKER' })
 export class HookBrokerConfig {
   /** `HOOK_BROKER_DRIVER`: `none`, `nats` or `rabbitmq`. */
-  @Field('leyyo.playbook.hook.HookBrokerDriver') driver: HookBrokerDriver = 'none';
+  @Field('leyyo.playbook.hook.HookBrokerDriver')
+  driver: HookBrokerDriver = 'none';
   /** `HOOK_BROKER_GROUP`: the first part of the server's consumer groups. */
-  @Field('leyyo.core.PlainText') group = 'playbook-hook';
+  @Field('leyyo.core.PlainText')
+  group = 'playbook-hook';
 }

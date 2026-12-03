@@ -9,5 +9,7 @@ export class OrdersConfig {
    * sends its key in `Api-Key` and sees only the orders of its customer. Without it every call of
    * the orders routes answers 401.
    */
-  @Field('List<leyyo.core.PlainText> | undefined') @Secret() apiKeys: string[] | undefined;
+  @Field('List<leyyo.core.PlainText> | undefined')
+  @Secret()
+  apiKeys: string[] | undefined;
 }

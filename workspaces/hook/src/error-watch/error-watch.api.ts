@@ -20,24 +20,40 @@ import { FQN } from '../namespace.ts';
 @Fqn(FQN)
 export class SetErrorRuleInput {
   /** The error's FQN, a `prefix.*` over whole parts, or `*`. */
-  @Body() @Field('leyyo.core.PlainText') name!: string;
+  @Body()
+  @Field('leyyo.core.PlainText')
+  name!: string;
   /** The service it is for; every service without it. */
-  @Body() @Field('leyyo.core.PlainText | undefined') service?: string;
+  @Body()
+  @Field('leyyo.core.PlainText | undefined')
+  service?: string;
   /** The level a raised error is logged at (`warn` by default); `silent` only counts it. */
-  @Body() @Field('leyyo.playbook.hook.ErrorRuleLevel | undefined') level?: ErrorRuleLevel;
+  @Body()
+  @Field('leyyo.playbook.hook.ErrorRuleLevel | undefined')
+  level?: ErrorRuleLevel;
   /** With `alertWithinMs`: write `errors.alerted` once this many errors came within it. */
-  @Body() @Field('leyyo.core.Integer | undefined') alertCount?: number;
+  @Body()
+  @Field('leyyo.core.Integer | undefined')
+  alertCount?: number;
   /** The time of the alert window, in ms. */
-  @Body() @Field('leyyo.core.Integer | undefined') alertWithinMs?: number;
-  @Body() @Field('leyyo.core.PlainText | undefined') reason?: string;
-  @Body() @Field('leyyo.core.PlainText | undefined') by?: string;
+  @Body()
+  @Field('leyyo.core.Integer | undefined')
+  alertWithinMs?: number;
+  @Body()
+  @Field('leyyo.core.PlainText | undefined')
+  reason?: string;
+  @Body()
+  @Field('leyyo.core.PlainText | undefined')
+  by?: string;
 }
 
 /** Removes the rule of an error name, in the query (`?name=&service=`): a `DELETE` has no body. */
 @Fqn(FQN)
 export class RemoveErrorRuleInput {
-  @Field('leyyo.core.PlainText') name!: string;
-  @Field('leyyo.core.PlainText | undefined') service?: string;
+  @Field('leyyo.core.PlainText')
+  name!: string;
+  @Field('leyyo.core.PlainText | undefined')
+  service?: string;
 }
 
 /**

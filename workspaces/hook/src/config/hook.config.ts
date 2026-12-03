@@ -11,28 +11,41 @@ import { FQN } from '../namespace.ts';
 @Config(FQN.of('HookConfig'), { prefix: 'HOOK' })
 export class HookConfig {
   /** `HOOK_TOKENS`: bearer tokens accepted in `Authorization`, separated by `;`. */
-  @Field('List<leyyo.core.PlainText> | undefined') @Secret() tokens: string[] | undefined;
+  @Field('List<leyyo.core.PlainText> | undefined')
+  @Secret()
+  tokens: string[] | undefined;
   /** `HOOK_API_KEYS`: keys accepted in the `Api-Key` header, separated by `;`. */
-  @Field('List<leyyo.core.PlainText> | undefined') @Secret() apiKeys: string[] | undefined;
+  @Field('List<leyyo.core.PlainText> | undefined')
+  @Secret()
+  apiKeys: string[] | undefined;
   /**
    * `HOOK_OPERATOR_TOKENS`: bearer tokens of the operators (the panel), separated by `;`. Only
    * they may queue commands (trigger, pause, stop-all, ...); they pass the other routes too. Never
    * give one to a service: `HOOK_TOKENS` are what the services send their events with.
    */
-  @Field('List<leyyo.core.PlainText> | undefined') @Secret() operatorTokens: string[] | undefined;
+  @Field('List<leyyo.core.PlainText> | undefined')
+  @Secret()
+  operatorTokens: string[] | undefined;
   /** `HOOK_OPERATOR_API_KEYS`: `Api-Key` values of the operators, as `HOOK_OPERATOR_TOKENS`. */
-  @Field('List<leyyo.core.PlainText> | undefined') @Secret() operatorApiKeys: string[] | undefined;
+  @Field('List<leyyo.core.PlainText> | undefined')
+  @Secret()
+  operatorApiKeys: string[] | undefined;
   /** `HOOK_RETENTION`: items kept per channel; older ones are dropped. */
-  @Field('leyyo.core.Integer') retention = 1000;
+  @Field('leyyo.core.Integer')
+  retention = 1000;
   /** `HOOK_MAX_POLL_ITEMS`: items given per poll. */
-  @Field('leyyo.core.Integer') maxPollItems = 100;
+  @Field('leyyo.core.Integer')
+  maxPollItems = 100;
   /**
    * `HOOK_MAX_RELAY_CHANNELS`: channels kept that no module of the server handles (a service sends,
    * another polls); the least recently written one is dropped with its items and groups.
    */
-  @Field('leyyo.core.Integer') maxRelayChannels = 100;
+  @Field('leyyo.core.Integer')
+  maxRelayChannels = 100;
   /** `HOOK_MAX_GROUPS`: shared-poll groups kept per channel; the least recently polled one is dropped. */
-  @Field('leyyo.core.Integer') maxGroups = 1000;
+  @Field('leyyo.core.Integer')
+  maxGroups = 1000;
   /** `HOOK_GROUP_IDLE_MS`: a group not polled for this long is dropped (1 hour). */
-  @Field('leyyo.core.Integer') groupIdleMs = 3_600_000;
+  @Field('leyyo.core.Integer')
+  groupIdleMs = 3_600_000;
 }

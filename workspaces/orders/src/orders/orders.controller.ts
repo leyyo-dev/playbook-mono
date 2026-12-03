@@ -32,7 +32,8 @@ const ORDER_FIELDS: HttpFilterFields<OrderDto> = {
 @OrdersAuth()
 export class OrdersController extends OrdersApi {
   /** The orders, from the container: resolved at its first read, replaced by a test's override. */
-  @Inject(OrderStore) private accessor _store!: OrderStore;
+  @Inject(OrderStore)
+  private accessor _store!: OrderStore;
 
   /** The orders of the caller's customer, cut to the page. */
   override list(input: OrderQuery, ctx?: HandlerContext): Promise<HttpList<OrderDto>> {

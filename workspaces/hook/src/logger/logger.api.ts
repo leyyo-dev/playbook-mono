@@ -19,25 +19,40 @@ import { FQN } from '../namespace.ts';
 @Fqn(FQN)
 export class SetLoggerLevelInput {
   /** A logger name (a class's FQN), a `prefix.*` (a namespace) or `*`. */
-  @Body() @Field('leyyo.core.PlainText') key!: string;
-  @Body() @Field('leyyo.core.LogLevel') level!: LogLevel;
+  @Body()
+  @Field('leyyo.core.PlainText')
+  key!: string;
+  @Body()
+  @Field('leyyo.core.LogLevel')
+  level!: LogLevel;
   /** The service it is for; every service without it. */
-  @Body() @Field('leyyo.core.PlainText | undefined') service?: string;
+  @Body()
+  @Field('leyyo.core.PlainText | undefined')
+  service?: string;
   /**
    * Until when it holds, ISO 8601, in the future; until it is removed without it.
    * @see ISO 8601
    */
-  @Body() @Field('leyyo.core.PlainText | undefined') until?: string;
-  @Body() @Field('leyyo.core.PlainText | undefined') reason?: string;
-  @Body() @Field('leyyo.core.PlainText | undefined') by?: string;
+  @Body()
+  @Field('leyyo.core.PlainText | undefined')
+  until?: string;
+  @Body()
+  @Field('leyyo.core.PlainText | undefined')
+  reason?: string;
+  @Body()
+  @Field('leyyo.core.PlainText | undefined')
+  by?: string;
 }
 
 /** Removes a level, in the query (`?key=&service=&reason=`): a `DELETE` has no body. */
 @Fqn(FQN)
 export class RemoveLoggerLevelInput {
-  @Field('leyyo.core.PlainText') key!: string;
-  @Field('leyyo.core.PlainText | undefined') service?: string;
-  @Field('leyyo.core.PlainText | undefined') reason?: string;
+  @Field('leyyo.core.PlainText')
+  key!: string;
+  @Field('leyyo.core.PlainText | undefined')
+  service?: string;
+  @Field('leyyo.core.PlainText | undefined')
+  reason?: string;
 }
 
 /**
