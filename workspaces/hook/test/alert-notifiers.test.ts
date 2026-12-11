@@ -4,9 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { BaseError } from '@leyyo/core';
 import { testMatch } from '@leyyo/core/testing';
 import { dataProtection, keyRing } from '@leyyo/protect';
-import { MemoryKeyStore } from '@leyyo/protect/testing';
 import { webhookEndpoints, webhooks } from '@leyyo/webhook';
-import { memoryWebhookStore } from '@leyyo/webhook/testing';
 import { errorWatchRegistry, hookChannels, type ErrorAlert } from '../src/index.ts';
 import {
   ERROR_ALERT_TYPE,
@@ -18,9 +16,9 @@ let server: TestServer;
 
 beforeAll(async () => {
   server = await startServer({ PROTECT_MASTER_KEYS: randomBytes(32).toString('base64') });
-  dataProtection.configure({ store: new MemoryKeyStore() });
+  dataProtection.attachMemory();
   await keyRing.refresh();
-  webhooks.use(memoryWebhookStore());
+  webhooks.attachMemory();
 });
 
 afterAll(async () => {

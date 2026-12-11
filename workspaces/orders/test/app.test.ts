@@ -27,9 +27,11 @@ const ZOFIA_KEY = 'zofia-key-0001';
 const JURGEN_KEY = 'jurgen-key-0002';
 
 const app = vitestKit.useTestApp({
-  // The only config of the application: no environment variables, no port.
+  // The only config of the application: no environment variables, no port. The API document is
+  // served only in development unless stated; vitest runs in `test`.
   config: {
     ORDERS_API_KEYS: `${ZOFIA.id}:${ZOFIA_KEY};${JURGEN.id}:${JURGEN_KEY};broken`,
+    API_DOC_IS_SERVED: 'true',
   },
   // The in-memory server of the kit, under the context path of the application.
   http: { contextPath: 'playbook-orders' },
