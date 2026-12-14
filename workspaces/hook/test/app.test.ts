@@ -39,9 +39,7 @@ const reset = (): Promise<void> =>
 beforeAll(async () => {
   await startOnFreePort(async (port) => {
     config.load({
-      sources: [
-        testTool.source({ IS_LOCAL: 'true', PRJ_HOST: '127.0.0.1', PRJ_PORT: String(port) }),
-      ],
+      sources: [testTool.source({ IS_LOCAL: 'true', PRJ_HOST: '127.0.0.1', PORT: String(port) })],
     });
     await lifecycle.start();
   }, reset);

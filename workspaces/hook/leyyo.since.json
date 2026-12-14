@@ -56,7 +56,6 @@
   "leyyo.playbook.hook.PrjConfig": "2.0.0",
   "leyyo.playbook.hook.PrjConfig.contextPath": "2.0.0",
   "leyyo.playbook.hook.PrjConfig.host": "2.0.0",
-  "leyyo.playbook.hook.PrjConfig.port": "2.0.0",
   "leyyo.playbook.hook.PrjConfig.subDomain": "2.0.0",
   "leyyo.playbook.hook.RegistryConfig": "2.0.0",
   "leyyo.playbook.hook.RegistryConfig.closedConnectionTtlMs": "2.0.0",

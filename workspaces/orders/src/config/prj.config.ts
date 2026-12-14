@@ -1,7 +1,10 @@
-import { Config, Field, Host, Port } from '@leyyo/core';
+import { Config, Field, Host } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
 
-/** The project's place on the network (`PRJ_*`): its port and context path. */
+/**
+ * The project's place on the network (`PRJ_*`): its context path and host. The port is the server's
+ * own, `SERVER_PORT` or `PORT` (`ServerConfig` of `@leyyo/server`).
+ */
 @Config(FQN.of('PrjConfig'), { prefix: 'PRJ' })
 export class PrjConfig {
   /** `PRJ_CONTEXT_PATH`: the prefix of every route, the application's basic name. */
@@ -14,8 +17,4 @@ export class PrjConfig {
   @Field('leyyo.core.PlainText')
   @Host()
   host = '0.0.0.0';
-  /** `PRJ_PORT`: the port the server listens on (7251, free in the Docker catalog). */
-  @Field('leyyo.core.Integer')
-  @Port()
-  port = 7251;
 }

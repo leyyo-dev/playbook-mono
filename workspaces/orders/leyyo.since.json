@@ -49,6 +49,5 @@
   "leyyo.playbook.orders.PrjConfig": "2.0.0",
   "leyyo.playbook.orders.PrjConfig.contextPath": "2.0.0",
   "leyyo.playbook.orders.PrjConfig.host": "2.0.0",
-  "leyyo.playbook.orders.PrjConfig.port": "2.0.0",
   "leyyo.playbook.orders.PrjConfig.subDomain": "2.0.0"
 }

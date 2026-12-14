@@ -37,8 +37,8 @@ next to it (`@leyyo/doc-swagger-ui`).
 | `GET /infra/openapi.json` | the OpenAPI document                                      |
 | `GET /infra/openapi`      | Swagger UI                                                |
 
-Every path is below `PRJ_CONTEXT_PATH` (`/playbook-orders`); the server listens on `PRJ_PORT`
-(7251).
+Every path is below `PRJ_CONTEXT_PATH` (`/playbook-orders`); the server listens on `PORT`
+(7251 in `.env.example`; the server's 8040 without it).
 
 A list follows the `pag` rule: `GET /orders` takes only `limit` and `offset`; a search, conditions
 and a sort go in the body of `POST /orders/filter?limit=&offset=` (`OrderFilter`: `query`,

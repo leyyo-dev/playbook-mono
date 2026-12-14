@@ -104,7 +104,7 @@ leyyo start -w hook                                     # from the sources, watc
 # or: npm run build -w workspaces/hook && npm start -w workspaces/hook
 ```
 
-It listens on port **7250** under the context path `playbook-hook`:
+It listens on port **7250** (`PORT` of `.env.example`; the server's 8040 without it) under the context path `playbook-hook`:
 `http://localhost:7250/playbook-hook/...`. Health and metrics are those of `@leyyo/app-infra`,
 under `/playbook-hook/infra/`.
 
@@ -330,7 +330,7 @@ catalog).
 | `PRJ_CONTEXT_PATH`                  | `playbook-hook` | the prefix of every route                                   |
 | `PRJ_SUB_DOMAIN`                    |                 | the subdomain, when it has one                              |
 | `PRJ_HOST`                          | `0.0.0.0`       | the address it listens on                                   |
-| `PRJ_PORT`                          | `7250`          | the port it listens on                                      |
+| `PORT` (or `SERVER_PORT`)           | `8040`          | the port it listens on; `.env.example` sets `7250`          |
 | `IS_LOCAL`                          | `false`         | a developer machine: the routes may run open                |
 | `HOOK_TOKENS`                       |                 | bearer tokens (secret)                                      |
 | `HOOK_API_KEYS`                     |                 | API keys (secret)                                           |

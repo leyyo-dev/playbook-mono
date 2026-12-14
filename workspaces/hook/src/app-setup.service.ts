@@ -9,7 +9,7 @@ const log = logger.named('leyyo.playbook.hook.HookAppSetup');
 /**
  * Checks that the routes are not open outside a developer machine (`hookAuthPolicy.check`), then
  * attaches what the application runs on once its config is loaded: the HTTP server on
- * `PRJ_PORT` under `PRJ_CONTEXT_PATH`, and the broker of `HOOK_BROKER_DRIVER` (its package is
+ * `PORT` under `PRJ_CONTEXT_PATH`, and the broker of `HOOK_BROKER_DRIVER` (its package is
  * loaded only then; it reads its own `BROKER_*` keys).
  */
 @Injectable()
@@ -23,9 +23,7 @@ export class HookAppSetup {
   async attach(): Promise<void> {
     hookAuthPolicy.check();
     const prj = config.get(PrjConfig);
-    NodeHttpProvider.create()
-      .http({ port: prj.port, host: prj.host, contextPath: prj.contextPath })
-      .attach();
+    NodeHttpProvider.create().http({ host: prj.host, contextPath: prj.contextPath }).attach();
     const { driver } = config.get(HookBrokerConfig);
     switch (driver) {
       case 'none':

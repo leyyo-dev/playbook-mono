@@ -2,7 +2,7 @@
 import { createServer } from 'node:net';
 
 /**
- * A port nobody listens on right now: `PRJ_PORT` takes 1-65535, not 0, so an application started
+ * A port nobody listens on right now: `PORT` takes 1-65535, not 0, so an application started
  * through its lifecycle cannot listen on port 0 and report the port it got. Another process may
  * take the port before the application listens; start through `startOnFreePort`, which tries
  * again then.
