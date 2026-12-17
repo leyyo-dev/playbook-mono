@@ -97,3 +97,51 @@ describe('signing on the hook server', () => {
     );
   });
 });
+
+describe('a key per area', () => {
+  const areaPair = generateKeyPairSync('ed25519');
+  const AREA_PRIVATE = areaPair.privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const AREA_PUBLIC = areaPair.publicKey.export({ type: 'spki', format: 'pem' });
+
+  const polledOf = async (channel: string): Promise<unknown> => {
+    await hookChannels.write(channel, { version: 1 });
+    return hookChannels.poll(channel, { mode: 'broadcast' }).items[0];
+  };
+
+  test('[playbook-t139] a channel of an area with HUB_<AREA>_SIGNING_KEY is signed with it; the services of that area check it with its own key', async () => {
+    config.load({
+      sources: [
+        testTool.source({
+          IS_LOCAL: 'true',
+          HUB_SIGNING_KEY: PRIVATE,
+          HUB_LOGGER_SIGNING_KEY: AREA_PRIVATE,
+        }),
+      ],
+    });
+    const item = await polledOf('logger.levels-changed');
+    testMatch.like(await hubSigning.open('logger.levels-changed', item, { current: AREA_PUBLIC }), {
+      ok: true,
+      isSigned: true,
+    });
+    testMatch.like(await hubSigning.open('logger.levels-changed', item, { current: PUBLIC }), {
+      ok: false,
+    });
+  });
+
+  test('[playbook-t140] an area without its own key is signed with HUB_SIGNING_KEY', async () => {
+    config.load({
+      sources: [
+        testTool.source({
+          IS_LOCAL: 'true',
+          HUB_SIGNING_KEY: PRIVATE,
+          HUB_LOGGER_SIGNING_KEY: AREA_PRIVATE,
+        }),
+      ],
+    });
+    const item = await polledOf('errors.watch-changed');
+    testMatch.like(await hubSigning.open('errors.watch-changed', item, { current: PUBLIC }), {
+      ok: true,
+      isSigned: true,
+    });
+  });
+});

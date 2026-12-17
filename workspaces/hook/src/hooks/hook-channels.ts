@@ -6,6 +6,12 @@ import {
   hubSigning,
   logger,
 } from '@leyyo/core';
+import {
+  HubConfigConfig,
+  HubErrorReportsConfig,
+  HubErrorsConfig,
+  HubLoggerConfig,
+} from '@leyyo/app-hub';
 import { HookConfig } from '../config/hook.config.ts';
 import {
   ChannelLog,
@@ -25,6 +31,14 @@ export interface HookSender {
   /** The transport it came through. The events name their service and pod themselves. */
   readonly transport: 'http' | 'broker';
 }
+
+/** The config sections of the areas with keys of their own, by the first segment of a channel. */
+const AREA_KEYS: Readonly<Record<string, new () => { readonly signingKey: string | undefined }>> = {
+  logger: HubLoggerConfig,
+  errors: HubErrorsConfig,
+  'error-reports': HubErrorReportsConfig,
+  config: HubConfigConfig,
+};
 
 /** Takes the events of a channel; a failure goes back to the transport (an error answer, a retry). */
 type HookEventHandler = (data: unknown, sender: HookSender) => void | Promise<void>;
@@ -284,10 +298,29 @@ class HookChannels {
     this._log.$testReset();
   }
 
-  /** `data` signed for `channel` with `HUB_SIGNING_KEY`; as it is without the key. */
+  /**
+   * `data` signed for `channel` with the key of its area (`HUB_LOGGER_SIGNING_KEY`, ...), else
+   * `HUB_SIGNING_KEY`; as it is without either.
+   */
   private _signed(channel: string, data: object): Promise<object> {
-    const key = config.isLoaded ? config.get(HubConfig).signingKey : undefined;
+    if (!config.isLoaded) {
+      return Promise.resolve(data);
+    }
+    const own = this._areaKeyOf(channel);
+    if (own !== undefined && own !== '') {
+      return hubSigning.sign(channel, data, { current: own });
+    }
+    const key = config.get(HubConfig).signingKey;
     return key === undefined || key === '' ? Promise.resolve(data) : hubSigning.sign(channel, data);
+  }
+
+  /**
+   * The key of the area of a channel (its first segment), when the area has one: the section of
+   * `@leyyo/app-hub` the services check that area with (`HUB_LOGGER_SIGNING_KEY`, ...).
+   */
+  private _areaKeyOf(channel: string): string | undefined {
+    const section = AREA_KEYS[channel.slice(0, channel.indexOf('.'))];
+    return section === undefined ? undefined : config.get(section).signingKey;
   }
 
   /**

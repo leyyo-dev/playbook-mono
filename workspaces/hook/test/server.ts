@@ -10,6 +10,7 @@ import {
   ErrorWatchController,
   HooksController,
   LoggerController,
+  MaintenanceController,
   SchedulerJobsController,
   SchedulerRegistryController,
   SourcesController,
@@ -47,6 +48,7 @@ export async function startServer(
       SchedulerJobsController,
       ErrorWatchController,
       LoggerController,
+      MaintenanceController,
     ],
   });
   const address = await server.listen();
