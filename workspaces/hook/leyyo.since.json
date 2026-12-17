@@ -21,6 +21,7 @@
   "leyyo.playbook.hook.HookBrokerConfig.driver": "2.0.0",
   "leyyo.playbook.hook.HookBrokerConfig.group": "2.0.0",
   "leyyo.playbook.hook.HookBrokerDriver": "2.0.0",
+  "leyyo.playbook.hook.HookBrokerDriver#kafka": "2.0.0",
   "leyyo.playbook.hook.HookBrokerDriver#nats": "2.0.0",
   "leyyo.playbook.hook.HookBrokerDriver#none": "2.0.0",
   "leyyo.playbook.hook.HookBrokerDriver#rabbitmq": "2.0.0",

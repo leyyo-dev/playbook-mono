@@ -108,6 +108,13 @@ It listens on port **7250** (`PORT` of `.env.example`; the server's 8040 without
 `http://localhost:7250/playbook-hook/...`. Health and metrics are those of `@leyyo/app-infra`,
 under `/playbook-hook/infra/`.
 
+Both scripts (`dev` and `start`) load `@leyyo/app-otel/register` before the application, and
+`src/main.ts` imports `@leyyo/app-otel`: every handler call is a span, named and labelled with the
+same attribute names as the log lines, sent over OTLP to `OTEL_EXPORTER_OTLP_ENDPOINT`
+(`http://localhost:4318` by default; `leyyo dev` starts the Aspire trace dashboard and points it there). Without a
+Collector the service still starts; only the stop waits for the export and warns
+(`traces not flushed`), so set `OTEL_SDK_DISABLED=true` in `.env` when you run it without one.
+
 ## Routes
 
 The routes of the contract, the same for every area (`{channel}` is `{area}.{event}` in
@@ -337,15 +344,17 @@ So a key that leaks, or is rotated, is one area's; an area without one is signed
 
 ## The broker side
 
-With `HOOK_BROKER_DRIVER=nats` or `rabbitmq` the server also works over a broker, through the two
+With `HOOK_BROKER_DRIVER=nats`, `rabbitmq` or `kafka` the server also works over a broker, through the two
 halves `@leyyo/broker` gives a server: `brokerHookTransport` consumes `leyyo.{channel}` of every
 event channel (`shared`, in the groups of `HOOK_BROKER_GROUP`) and publishes the queued commands
 to `leyyo.{channel}`; `brokerHookReplier` answers the request channels on
 `leyyo.{channel}.reply` with a `HookReply` of `@leyyo/core`. A refusal over the broker is what
 `hookReplyTool.fail` of `@leyyo/core` makes of it: a 4xx Leyyo error as it is, any other failure
 as a bare `InternalServerError` (the server logs the cause). The driver reads its
-own keys (`BROKER_NATS_*`, `BROKER_RABBITMQ_*`; `ly-nats` and `ly-rabbitmq` of the leyyo
-catalog).
+own keys (`BROKER_NATS_*`, `BROKER_RABBITMQ_*`, `BROKER_KAFKA_*`; `ly-nats`, `ly-rabbitmq` and
+`ly-kafka` of the leyyo catalog). The channels are subscribed all at once: a Kafka consumer waits
+seconds for its group to settle, and one after the other the channels (more than 40) would outlast the 10 s of
+a ready hook (playbook-t142).
 
 ## Environment
 
@@ -378,10 +387,10 @@ catalog).
 | `REGISTRY_MAX_RULES`                | `1000`          | error rules and logger levels kept, each                                                                   |
 | `REGISTRY_MAX_LOGGER_NAMES`         | `10000`         | declared logger names kept over every service                                                              |
 | `REGISTRY_PRUNE_INTERVAL_MS`        | `60000`         | how often the pruner runs                                                                                  |
-| `HOOK_BROKER_DRIVER`                | `none`          | `none`, `nats` or `rabbitmq`                                                                               |
+| `HOOK_BROKER_DRIVER`                | `none`          | `none`, `nats`, `rabbitmq` or `kafka`                                                                      |
 | `HOOK_BROKER_GROUP`                 | `playbook-hook` | the first part of the server's consumer groups                                                             |
 
-Plus the keys of `@leyyo/app-infra` (`INFRA_*`), of the log (`LOG_*`) and of `CommonConfig`
+Plus the keys of `@leyyo/app-infra` (`INFRA_*`), of `@leyyo/app-otel` (`OTEL_*`), of the log (`LOG_*`) and of `CommonConfig`
 (`NODE_ENV`, ...); `leyyo config -w hook` lists them all.
 
 ## Point a service at it

@@ -241,19 +241,38 @@ restart forgets every connection, job, run and queued command.
 
 **playbook-u19**
 
-## Kafka as the hook broker (planned, todo [4])
+## Kafka as the hook broker (2026-12-18)
 
-Planned: `HOOK_BROKER_DRIVER=kafka` through `@leyyo/broker-kafka`. Today the broker side supports
-NATS and RabbitMQ; Kafka was left out because of its native module.
+**Situation.** The services of a company already send their events over Kafka; the hook server
+should take their reports there too instead of asking for NATS or RabbitMQ.
 
-**playbook-u20**
+**In NestJS.** A Kafka microservice (`Transport.KAFKA`) is started next to the HTTP one, with its
+own consumer setup; each `@EventPattern` joins the same group, and the start waits for nothing.
 
-## Tracing the playbook services (planned, todo [5])
+**What Leyyo offers.** `HOOK_BROKER_DRIVER=kafka` attaches `BrokerKafka` of `@leyyo/broker-kafka`
+with its `BROKER_KAFKA_*` keys, loaded only then. The broker side subscribes to every channel at
+once, so the group joins of Kafka, seconds each, end within the ready hook; a subscription that
+fails fails the start and the ones already made are stopped.
 
-Planned: load `@leyyo/app-otel` in the playbook services, so the examples also show a span per
-handler with the same attribute names in logs and spans.
+**playbook-u20** playbook-t142
 
-**playbook-u21**
+## Tracing the playbook services (2026-12-18)
+
+**Situation.** An example service should show what a real one sends to a tracing backend: a span
+per call, continued across services, with the libraries below it.
+
+**In NestJS.** The OpenTelemetry SDK is set up by hand in a `tracing.ts` loaded before the
+application (`--require` or `--import`), with the instrumentations chosen one by one; the span
+names and attributes are those of the instrumentations, not of the application's handlers.
+
+**What Leyyo offers.** Both playbook services start with `--import @leyyo/app-otel/register`
+(their `dev` and `start` scripts) and import `@leyyo/app-otel` in `src/main.ts`. `OtelHost` joins
+the lifecycle like any injectable: every handler call is a span named after its handler or route,
+with the attribute names the log lines use, and the OTLP endpoint comes from the `OTEL_*` keys of
+the specification. A missing Collector fails no start; the stop warns once that the spans were not
+flushed.
+
+**playbook-u21** playbook-t141
 
 ## The orders example shows DI and the test kit (2026-11-19)
 

@@ -87,6 +87,13 @@ Then open `http://localhost:7251/playbook-orders/infra/openapi`, with `ORDERS_AP
 `@Injectable()` of the container; a restart forgets them. `OrdersController` takes it with
 `@Inject(OrderStore) private accessor _store!: OrderStore`, resolved at its first read.
 
+Both scripts (`dev` and `start`) load `@leyyo/app-otel/register` before the application, and
+`src/main.ts` imports `@leyyo/app-otel`: every handler call is a span, named and labelled with the
+same attribute names as the log lines, sent over OTLP to `OTEL_EXPORTER_OTLP_ENDPOINT`
+(`http://localhost:4318` by default; `leyyo dev` starts the Aspire trace dashboard and points it there). Without a
+Collector the service still starts; only the stop waits for the export and warns
+(`traces not flushed`), so set `OTEL_SDK_DISABLED=true` in `.env` when you run it without one.
+
 `OrdersAppSetup` attaches the server and the document in its `@OnBootstrap` hook, once the config
 is loaded; a server attached before the start (the in-memory one of the test kit) is kept. The hosts of the document and of Swagger UI add their routes when the application gets
 ready (`@OnReady({ before: [HttpServerHost] })`), so they find both, and the server listens after

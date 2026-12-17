@@ -9,7 +9,8 @@
   "leyyo.playbook.hook.HookBrokerDriver": {
     "none": "None (HTTP only)",
     "nats": "NATS JetStream",
-    "rabbitmq": "RabbitMQ"
+    "rabbitmq": "RabbitMQ",
+    "kafka": "Apache Kafka"
   },
   "leyyo.playbook.hook.error": {
     "HookChannelInvalidError": "{{channel}} is not a hook channel ({area}.{event} in kebab-case)",

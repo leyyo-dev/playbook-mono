@@ -38,6 +38,11 @@ export class HookAppSetup {
         BrokerRabbitmq.create().configure(BROKER_RABBITMQ_CONFIG).attach();
         break;
       }
+      case 'kafka': {
+        const { BrokerKafka, BROKER_KAFKA_CONFIG } = await import('@leyyo/broker-kafka');
+        BrokerKafka.create().configure(BROKER_KAFKA_CONFIG).attach();
+        break;
+      }
     }
     log.info('hook broker attached', { driver });
   }

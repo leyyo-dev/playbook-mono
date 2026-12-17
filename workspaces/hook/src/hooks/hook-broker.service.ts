@@ -37,13 +37,24 @@ export class HookBroker {
     const { group } = config.get(HookBrokerConfig);
     const transport = brokerHookTransport(broker, { group, ...options });
     const replier = brokerHookReplier(broker, { group, ...options });
-    for (const channel of hookChannels.eventChannels) {
-      this._stops.push(
-        await transport.consume(channel, (data) => hookChannels.take(channel, data, SENDER)),
-      );
+    // All at once: a consumer of Kafka waits for its group to settle (seconds each), so one after
+    // the other the subscriptions would outlast the time of a ready hook.
+    const subscribed = await Promise.allSettled([
+      ...hookChannels.eventChannels.map((channel) =>
+        transport.consume(channel, (data) => hookChannels.take(channel, data, SENDER)),
+      ),
+      ...hookChannels.requestChannels.map((channel) =>
+        replier.answer(channel, (data) => this._answer(channel, data)),
+      ),
+    ]);
+    for (const result of subscribed) {
+      if (result.status === 'fulfilled') {
+        this._stops.push(result.value);
+      }
     }
-    for (const channel of hookChannels.requestChannels) {
-      this._stops.push(await replier.answer(channel, (data) => this._answer(channel, data)));
+    const failed = subscribed.find((r) => r.status === 'rejected');
+    if (failed !== undefined) {
+      throw failed.reason;
     }
     this._removeWriter = hookChannels.addWriter((channel, data) => transport.send(channel, data));
     log.info('hook channels on the broker', {

@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { testMatch } from '@leyyo/core/testing';
 
-/** The root package.json, read from the sources of the repository. */
+/** The root of the repository, whose sources the tests read. */
 const ROOT = new URL('../../../', import.meta.url);
 
 /** A package.json of the repository as JSON. */
@@ -22,6 +22,21 @@ describe('the workspaces of the repository', () => {
         scripts.filter((s) => s.includes('publish')),
         [],
       );
+    }
+  });
+
+  test('[playbook-t141] every service starts with the traces of @leyyo/app-otel', () => {
+    const workspaces = packageOf('package.json')['workspaces'] as string[];
+    for (const workspace of workspaces) {
+      const scripts = packageOf(`${workspace}/package.json`)['scripts'] as Record<string, string>;
+      for (const script of ['start', 'dev']) {
+        assert.ok(
+          scripts[script]?.includes('--import @leyyo/app-otel/register'),
+          `${workspace} ${script}`,
+        );
+      }
+      const main = readFileSync(new URL(`${workspace}/src/main.ts`, ROOT), 'utf8');
+      assert.ok(main.includes("import '@leyyo/app-otel';"), workspace);
     }
   });
 });
