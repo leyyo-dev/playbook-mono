@@ -27,7 +27,7 @@ const ORDER_FIELDS: HttpFilterFields<OrderDto> = {
  * Serves `OrdersApi` from the order store, to the customers of `ORDERS_API_KEYS` (`@OrdersAuth`):
  * each sees and places only its own orders.
  */
-@Fqn('leyyo.playbook.orders.OrdersController')
+@Fqn('velo.orders.OrdersController')
 @Controller()
 @OrdersAuth()
 export class OrdersController extends OrdersApi {

@@ -25,11 +25,12 @@ import {
   MinLength,
 } from '@leyyo/rule-validator';
 import { BadRequestError, NotFoundError } from '@leyyo/core';
+import { FQN } from '../namespace.ts';
 import type { OrderStatus } from '../order-status.ts';
 import { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
 
 /** Where an order goes. */
-@Fqn('leyyo.playbook.orders.Address')
+@Fqn(FQN.of('Address'))
 export class AddressDto {
   @Field('leyyo.core.PlainText')
   @MaxLength(60)
@@ -52,7 +53,7 @@ export class AddressDto {
 }
 
 /** One product of an order. */
-@Fqn('leyyo.playbook.orders.OrderLine')
+@Fqn(FQN.of('OrderLine'))
 export class OrderLineDto {
   @Field('leyyo.core.PlainText')
   @IsUuid()
@@ -70,7 +71,7 @@ export class OrderLineDto {
 }
 
 /** What a client sends to place an order; the example of the class fills `note`. */
-@Fqn('leyyo.playbook.orders.NewOrder')
+@Fqn(FQN.of('NewOrder'))
 @Example({ note: 'Leave it at the door' })
 export class NewOrderDto {
   /**
@@ -90,10 +91,10 @@ export class NewOrderDto {
   @IsPhoneNumber()
   phone!: string;
   @Body()
-  @Field('leyyo.playbook.orders.Address')
+  @Field('velo.orders.Address')
   address!: AddressDto;
   @Body()
-  @Field('leyyo.playbook.orders.OrderLine[]')
+  @Field('velo.orders.OrderLine[]')
   lines!: OrderLineDto[];
   @Body()
   @Example('gift')
@@ -117,19 +118,19 @@ export class NewOrderDto {
 }
 
 /** An order as the shop keeps it. */
-@Fqn('leyyo.playbook.orders.Order')
+@Fqn(FQN.of('Order'))
 export class OrderDto {
   @Field('leyyo.core.PlainText')
   @IsUuid()
   id!: string;
-  @Field('leyyo.playbook.orders.OrderStatus')
+  @Field('velo.orders.OrderStatus')
   status!: OrderStatus;
   @Field('leyyo.core.PlainText')
   @Email()
   email!: string;
-  @Field('leyyo.playbook.orders.Address')
+  @Field('velo.orders.Address')
   address!: AddressDto;
-  @Field('leyyo.playbook.orders.OrderLine[]')
+  @Field('velo.orders.OrderLine[]')
   lines!: OrderLineDto[];
   @Field('number')
   @Min(0)
@@ -139,7 +140,7 @@ export class OrderDto {
 }
 
 /** The order a route is about. */
-@Fqn('leyyo.playbook.orders.OrderId')
+@Fqn(FQN.of('OrderId'))
 export class OrderIdDto {
   @Path()
   @Field('leyyo.core.PlainText')
@@ -148,7 +149,7 @@ export class OrderIdDto {
 }
 
 /** The orders to list: `limit` and `offset` only (`pag`); the filters go to `POST /orders/filter`. */
-@Fqn('leyyo.playbook.orders.OrderQuery')
+@Fqn(FQN.of('OrderQuery'))
 export class OrderQuery extends PageQuery {
   /** The language of the texts of the answer. */
   @Header('Accept-Language')
@@ -163,7 +164,7 @@ export class OrderQuery extends PageQuery {
  * `total` and `createdAt` (ISO 8601).
  * @see ISO 8601
  */
-@Fqn('leyyo.playbook.orders.OrderFilter')
+@Fqn(FQN.of('OrderFilter'))
 export class OrderFilter extends HttpFilterRequest {
   /** The language of the texts of the answer. */
   @Header('Accept-Language')

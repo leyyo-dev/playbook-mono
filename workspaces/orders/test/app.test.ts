@@ -175,7 +175,7 @@ describe('the customers of the orders', () => {
     // The same key with another order: refused.
     const other = await place(ZOFIA_KEY, key, await orderOf(ZOFIA, { note: 'another order' }));
     assert.equal(other.status, 422);
-    assert.equal(jsonOf(other)['name'], 'leyyo.playbook.orders.IdempotencyKeyReusedError');
+    assert.equal(jsonOf(other)['name'], 'velo.orders.IdempotencyKeyReusedError');
     // Another customer with the same key places its own order.
     const jurgen = await place(JURGEN_KEY, key, await orderOf(JURGEN, { note: 'another order' }));
     assert.equal(jurgen.status, 201);
