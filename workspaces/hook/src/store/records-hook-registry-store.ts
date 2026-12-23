@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import { RECORD_MAX_LIMIT, RecordCollection, type StoreValue } from '@leyyo/record';
-import type { HookRegistryEntry, HookRegistryStore } from './hook-registry-store.ts';
+import type {
+  HookRegistryEntry,
+  HookRegistryStore,
+  HookRegistryValue,
+} from './hook-registry-store.ts';
 import {
   HOOK_RECORDS_NAMESPACE,
   type RecordsHookStoreOptions,
@@ -76,9 +80,10 @@ export class RecordsHookRegistryStore implements HookRegistryStore {
    * Reads the kind in pages by its write time. An entry written while the pages are read may come
    * twice (the later one counts) or be left for the next read; nothing else moves.
    */
-  async list(kind: string): Promise<readonly HookRegistryEntry[]> {
+  async list(kind: string, limit?: number): Promise<readonly HookRegistryEntry[]> {
     const byKey = new Map<string, HookRegistryEntry>();
-    for (let offset = 0; ; offset += RECORD_MAX_LIMIT) {
+    const max = limit ?? Number.POSITIVE_INFINITY;
+    for (let offset = 0; byKey.size < max; offset += RECORD_MAX_LIMIT) {
       const page = await this.entries.find({
         where: [{ path: 'kind', op: 'eq', values: [kind] }],
         orderBy: [
@@ -96,7 +101,42 @@ export class RecordsHookRegistryStore implements HookRegistryStore {
         break;
       }
     }
-    return [...byKey.values()];
+    return [...byKey.values()].slice(0, limit);
+  }
+
+  /**
+   *
+   */
+  count(kind: string): Promise<number> {
+    return this.entries.count([{ path: 'kind', op: 'eq', values: [kind] }]);
+  }
+
+  /**
+   *
+   */
+  async get(kind: string, key: string): Promise<HookRegistryValue | undefined> {
+    return (await this.entries.get(keyOf(kind, key)))?.value.value;
+  }
+
+  /**
+   * `modify` of the record layer: a read and a write at the revision read, again on a lost race
+   * (10 tries). An entry `change` leaves alone is written back as it was, with its write time, so
+   * it keeps its place in the order.
+   */
+  async modify(
+    kind: string,
+    key: string,
+    change: (current: HookRegistryValue | undefined) => HookRegistryValue | undefined,
+  ): Promise<HookRegistryValue | undefined> {
+    const writtenAt = await this.entries.now();
+    const written = await this.entries.modify(keyOf(kind, key), (current) => {
+      const next = change(current?.value);
+      if (next === undefined) {
+        return undefined;
+      }
+      return current?.value === next ? current : { kind, name: key, value: next, writtenAt };
+    });
+    return written?.value.value;
   }
 
   /**

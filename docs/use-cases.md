@@ -362,8 +362,54 @@ operators set is read from the store before a pod is answered, so both replicas 
 
 **Why it is shaped this way.** A counter record plus item records is the obvious design and is
 wrong: between the counter and the item a reader passes the missing number. Making the item's own
-key the claim removes that moment. The pods, runs and connections of the registries are shared
-entry by entry (the last write wins) and are not yet exact between replicas; the design names
-what is left (`docs/design.md`, 4.3).
+key the claim removes that moment. The pods, runs and connections of the registries are exact
+between replicas too, in their own way (the next use case).
 
 **playbook-u158** playbook-t145, playbook-t146, playbook-t150, playbook-t155
+
+## Two replicas of the hook server tell one story about a pod (2026-12-23)
+
+**Situation.** The hook server runs as two replicas behind one address. A billing pod announces
+its jobs; the request lands on replica A. Two seconds later its first heartbeat lands on replica
+B, then the start of a run. B has not read the store since the announcement. If each replica
+wrote the pod as its own copy knows it, B would write a pod that never announced (no
+`announcedAt`), file the run under the service `unknown`, and a `closed` event of a connection
+that A saw open would be dropped by B as "never opened". With both replicas dropping the oldest
+pods over the bound from their own copies, the panel would show fewer pods than the bound allows,
+and a different set after every refresh.
+
+**In NestJS.** Nothing comparable ships; a team that scales such a registry out moves the state
+to a database and usually writes whole rows from each instance (the last write wins), or puts a
+lock around every event.
+
+**What Leyyo offers.** The registry store of the server has one more step, built on `modify` of
+`@leyyo/record` (a read and a write at the revision read, again on a lost race):
+
+```ts
+await store.modify('scheduler-pod', pod, (current) => ({
+  ...current, // what the announcement told, whichever replica took it
+  lastBeatAt: at,
+}));
+```
+
+Every event of a scheduler, a connection or a logger declaration changes its entity that way, and
+the replica's copy takes what the store holds afterwards. The bounds are counted in the store and
+the oldest entries are removed only while they are still as they were listed; a prune forgets a
+pod only while it is still aged out in the store.
+
+**What it brings.** Whichever replica takes an event, the result is the one a single server
+would have reached: the pod keeps its announcement, the run has its service, a finished run is
+not set back to running by a late progress event, and the store keeps exactly the bound. An
+event is answered only once its change is in the store, so a transport that got no answer sends
+it again.
+
+**Why it is shaped this way.** The reads stay on the copy (the panel lists thousands of pods; a
+prune walks all of them), only the writes moved: a copy may be behind, but nothing is ever
+written from it. A service and its pods are separate entries, so a service is removed only at
+the stamp it was read with, and an announcement stamps it again after its pod is written; that
+closes the one race two entries leave open, without a lock and without putting every pod of a
+service into one contended record. The error counts stay per replica on purpose: a shared count
+is a contended write per raised error, at its worst during an incident (`docs/design.md`, 4.4).
+
+**playbook-u170** playbook-t160, playbook-t161, playbook-t162, playbook-t163, playbook-t164,
+playbook-t165, playbook-t166, playbook-t167, playbook-t168, playbook-t169

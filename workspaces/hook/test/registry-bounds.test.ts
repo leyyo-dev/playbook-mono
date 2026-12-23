@@ -39,9 +39,9 @@ afterEach(() => {
 });
 
 /** A deployment of a service: its pods announce themselves under new names. */
-const deploy = (service: string, release: number, pods = 3): void => {
+const deploy = async (service: string, release: number, pods = 3): Promise<void> => {
   for (let n = 0; n < pods; n++) {
-    schedulerRegistry.announced(
+    await schedulerRegistry.announced(
       { service, version: '1.0.0', pod: `${service}-${String(release)}-${String(n)}`, jobs: [] },
       SENDER,
     );
@@ -62,37 +62,39 @@ const opened = (pod: string, name: string): Record<string, unknown> => ({
 });
 
 describe('the scheduler registry forgets pods', () => {
-  test('[playbook-t86] a drained pod is forgotten after REGISTRY_DRAINED_POD_TTL_MS', () => {
-    deploy('billing', 1, 2);
-    schedulerRegistry.drained({ service: 'billing', pod: 'billing-1-0' });
+  test('[playbook-t86] a drained pod is forgotten after REGISTRY_DRAINED_POD_TTL_MS', async () => {
+    await deploy('billing', 1, 2);
+    await schedulerRegistry.drained({ service: 'billing', pod: 'billing-1-0' });
     vi.advanceTimersByTime(10 * MINUTE - 1);
-    schedulerRegistry.beat({ service: 'billing', pod: 'billing-1-1' });
+    await schedulerRegistry.beat({ service: 'billing', pod: 'billing-1-1' });
     assert.equal(podCount(), 2);
     vi.advanceTimersByTime(1);
     testMatch.same(
       schedulerRegistry.services()[0]?.pods.map((p) => p.pod),
       ['billing-1-1'],
     );
+    await schedulerRegistry.settled();
     assert.equal(schedulerRegistry.dropped.drainedPods, 1);
   });
 
-  test('[playbook-t87] a pod not heard of for REGISTRY_SILENT_POD_TTL_MS is forgotten, its service with its last pod', () => {
-    deploy('billing', 1, 1);
-    deploy('orders', 1, 1);
+  test('[playbook-t87] a pod not heard of for REGISTRY_SILENT_POD_TTL_MS is forgotten, its service with its last pod', async () => {
+    await deploy('billing', 1, 1);
+    await deploy('orders', 1, 1);
     vi.advanceTimersByTime(14 * MINUTE);
-    schedulerRegistry.beat({ service: 'orders', pod: 'orders-1-0' });
+    await schedulerRegistry.beat({ service: 'orders', pod: 'orders-1-0' });
     vi.advanceTimersByTime(MINUTE);
     testMatch.same(
       schedulerRegistry.services().map((s) => s.service),
       ['orders'],
     );
     testMatch.same(schedulerRegistry.jobs('billing'), []);
+    await schedulerRegistry.settled();
     testMatch.like(schedulerRegistry.dropped, { silentPods: 1, services: 1 });
   });
 
-  test('[playbook-t88] many deployments keep the pods bounded by age and by REGISTRY_MAX_PODS', () => {
+  test('[playbook-t88] many deployments keep the pods bounded by age and by REGISTRY_MAX_PODS', async () => {
     for (let release = 0; release < 100; release++) {
-      deploy('billing', release);
+      await deploy('billing', release);
       vi.advanceTimersByTime(MINUTE);
     }
     // 15 minutes of releases, 3 pods each, but never over the cap.
@@ -107,10 +109,10 @@ describe('the scheduler registry forgets pods', () => {
     );
   });
 
-  test('[playbook-t89] runs are kept up to REGISTRY_MAX_RUNS', () => {
-    deploy('billing', 1, 1);
+  test('[playbook-t89] runs are kept up to REGISTRY_MAX_RUNS', async () => {
+    await deploy('billing', 1, 1);
     for (let n = 0; n < 12; n++) {
-      schedulerRegistry.run(
+      await schedulerRegistry.run(
         'finished',
         { runId: `r-${String(n)}`, job: 'Invoice', pod: 'billing-1-0', status: 'success' },
         SENDER,
@@ -125,10 +127,10 @@ describe('the scheduler registry forgets pods', () => {
 });
 
 describe('the source registry forgets connections', () => {
-  test('[playbook-t90] a closed connection is forgotten after REGISTRY_CLOSED_CONNECTION_TTL_MS', () => {
-    sourceRegistry.opened(opened('p-1', 'main'), SENDER);
-    sourceRegistry.opened(opened('p-1', 'reports'), SENDER);
-    sourceRegistry.closed(opened('p-1', 'main'), SENDER);
+  test('[playbook-t90] a closed connection is forgotten after REGISTRY_CLOSED_CONNECTION_TTL_MS', async () => {
+    await sourceRegistry.opened(opened('p-1', 'main'), SENDER);
+    await sourceRegistry.opened(opened('p-1', 'reports'), SENDER);
+    await sourceRegistry.closed(opened('p-1', 'main'), SENDER);
     vi.advanceTimersByTime(60 * MINUTE - 1);
     assert.equal(sourceRegistry.connections().length, 2);
     vi.advanceTimersByTime(1);
@@ -136,14 +138,15 @@ describe('the source registry forgets connections', () => {
       sourceRegistry.connections().map((c) => c.name),
       ['reports'],
     );
+    await sourceRegistry.settled();
     assert.equal(sourceRegistry.dropped.closed, 1);
   });
 
-  test('[playbook-t91] at most REGISTRY_MAX_CONNECTIONS are kept, the closed ones going first', () => {
+  test('[playbook-t91] at most REGISTRY_MAX_CONNECTIONS are kept, the closed ones going first', async () => {
     for (let n = 0; n < 100; n++) {
-      sourceRegistry.opened(opened(`p-${String(n)}`, 'main'), SENDER);
+      await sourceRegistry.opened(opened(`p-${String(n)}`, 'main'), SENDER);
       if (n % 2 === 0) {
-        sourceRegistry.closed(opened(`p-${String(n)}`, 'main'), SENDER);
+        await sourceRegistry.closed(opened(`p-${String(n)}`, 'main'), SENDER);
       }
     }
     const kept = sourceRegistry.connections();
@@ -189,9 +192,9 @@ describe('the pruner', () => {
   test('[playbook-t94] prunes on its timer while nobody reads, and stops', async () => {
     const pruner = new RegistryPruner();
     pruner.start();
-    deploy('billing', 1, 1);
-    sourceRegistry.opened(opened('p-1', 'main'), SENDER);
-    sourceRegistry.closed(opened('p-1', 'main'), SENDER);
+    await deploy('billing', 1, 1);
+    await sourceRegistry.opened(opened('p-1', 'main'), SENDER);
+    await sourceRegistry.closed(opened('p-1', 'main'), SENDER);
     // Async: a tick of `backgroundWork.every` ends in a microtask; until then the next one skips.
     await vi.advanceTimersByTimeAsync(61 * MINUTE);
     assert.equal(schedulerRegistry.dropped.silentPods, 1);

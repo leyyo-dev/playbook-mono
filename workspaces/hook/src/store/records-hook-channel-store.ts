@@ -52,6 +52,8 @@ type HeadBody = StoreValue & {
 /** One item of a channel. */
 type ItemBody = StoreValue & {
   stream: string;
+  /** The channel, so a prune finds the head of the item's life; items of older versions lack it. */
+  channel?: string;
   seq: number;
   data: unknown;
 };
@@ -68,6 +70,9 @@ type GroupBody = StoreValue & {
 
 /** A collection as the clean-up uses it, whatever its records are. */
 type Removable = Pick<RecordCollection, 'find' | 'remove'>;
+
+/** What a prune reads of an item or a group to find the life it belongs to. */
+type StreamOwner = StoreValue & { stream: string; channel?: string };
 
 const log = logger.named('leyyo.playbook.hook.RecordsHookChannelStore');
 
@@ -179,7 +184,12 @@ export class RecordsHookChannelStore implements HookChannelStore {
       let seq = head.next;
       for (;;) {
         seq += 1;
-        const inserted = await this.items.insertIfAbsent(keyOf(stream, seq), { stream, seq, data });
+        const inserted = await this.items.insertIfAbsent(keyOf(stream, seq), {
+          stream,
+          channel,
+          seq,
+          data,
+        });
         if (inserted.isInserted) {
           break;
         }
@@ -244,7 +254,8 @@ export class RecordsHookChannelStore implements HookChannelStore {
   }
 
   /**
-   *
+   * Drops the idle groups of every channel, then the records of lives that have no head
+   * (`_dropOrphans`).
    */
   async prune(limits: ChannelLogLimits): Promise<void> {
     const idleMs = Math.max(1, limits.groupIdleMs);
@@ -266,6 +277,7 @@ export class RecordsHookChannelStore implements HookChannelStore {
         });
       }
     }
+    await this._dropOrphans();
   }
 
   /**
@@ -481,23 +493,74 @@ export class RecordsHookChannelStore implements HookChannelStore {
       }
       throw e;
     }
-    const kept: readonly Removable[] = [this.items, this.groups];
-    for (const records of kept) {
+    // A replica that dies here leaves the items and groups; a prune removes them (`_dropOrphans`).
+    for (const records of [this.items, this.groups]) {
+      await this._dropStream(records, head.value.stream);
+    }
+    return true;
+  }
+
+  /** Removes every record of a life from a collection; gives how many it found. */
+  private async _dropStream(records: Removable, stream: string): Promise<number> {
+    let found = 0;
+    for (;;) {
+      const page = await records.find({
+        where: [eq('stream', stream)],
+        limit: RECORD_MAX_LIMIT,
+        select: ['stream'],
+      });
+      for (const record of page) {
+        await this._drop(records, record.key);
+      }
+      found += page.length;
+      if (page.length < RECORD_MAX_LIMIT) {
+        return found;
+      }
+    }
+  }
+
+  /**
+   * Removes the items and groups whose life has no head: what a replica left that died between
+   * removing a relay channel's head and its records, and an item a stale writer could not take
+   * back. Each collection is walked life by life (the first record above the last `stream`
+   * seen, so a query per life, not per record); a life is over when the head of its channel,
+   * read by key, is gone or names another `stream`. A head is written before the first record of
+   * its life and a `stream` is never used twice, so a life found over stays over. Records of
+   * older versions that name no channel are checked against every head, read after them.
+   */
+  private async _dropOrphans(): Promise<void> {
+    let known: ReadonlySet<string> | undefined;
+    const kept: readonly (readonly [string, Removable])[] = [
+      ['items', this.items],
+      ['groups', this.groups],
+    ];
+    for (const [what, records] of kept) {
+      let last: string | undefined;
       for (;;) {
-        const page = await records.find({
-          where: [eq('stream', head.value.stream)],
-          limit: RECORD_MAX_LIMIT,
-          select: ['stream'],
-        });
-        for (const record of page) {
-          await this._drop(records, record.key);
-        }
-        if (page.length < RECORD_MAX_LIMIT) {
+        const [first] = (await records.find({
+          where: last === undefined ? [] : [{ path: 'stream', op: 'gt', values: [last] }],
+          orderBy: [{ path: 'stream', direction: 'asc' }],
+          limit: 1,
+          select: ['stream', 'channel'],
+        })) as SystemRecord<StreamOwner>[];
+        if (first === undefined) {
           break;
+        }
+        const { stream, channel } = first.value;
+        last = stream;
+        let isAlive: boolean;
+        if (channel === undefined) {
+          known ??= new Set((await this._heads()).map((h) => h.stream));
+          isAlive = known.has(stream);
+        } else {
+          isAlive = (await this.heads.get(keyOf(channel)))?.value.stream === stream;
+        }
+        if (!isAlive) {
+          const dropped = await this._dropStream(records, stream);
+          log.info('records of a channel without a head removed', { what, stream, dropped });
         }
       }
     }
-    return true;
   }
 
   /** Drops the least recently polled groups of a channel over `maxGroups`, never the new one. */

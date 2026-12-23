@@ -24,11 +24,11 @@ replicas of a real server share.
 | logger levels                                               | an operator                                                 | yes: a pod that starts asks `logger.levels`                                                        | yes                                                                      | registry store            |
 | error rules                                                 | an operator                                                 | yes: a pod that starts asks `errors.watched`                                                       | yes                                                                      | registry store            |
 | versions of `logger.levels-changed`, `errors.watch-changed` | each change                                                 | yes: a later change must be above every earlier one                                                | yes: no two replicas may give one version                                | registry store (counters) |
-| declared logger names                                       | `logger.declared`                                           | may be rebuilt (a service declares again when it starts), kept so the panel is not empty meanwhile | last declaration of a service wins                                       | registry store            |
-| scheduler services, pods, jobs                              | `scheduler.announced`, `beat`, `control-changed`, `drained` | may be rebuilt only when the pods restart (they announce once), so it is kept                      | last write of a pod or a service wins (section 4.3)                      | registry store            |
-| scheduler runs                                              | `scheduler.started`, `progressed`, `finished`               | not rebuilt by anything: kept                                                                      | last event of a run wins                                                 | registry store            |
-| data-source connections                                     | `{area}.opened`, `{area}.closed`                            | not rebuilt (no heartbeat): kept                                                                   | last event of a connection wins                                          | registry store            |
-| error counts, their alert windows                           | `errors.raised`                                             | may be lost: statistics since the start of the process                                             | no: each replica counts what it took (section 6, open)                   | memory                    |
+| declared logger names                                       | `logger.declared`                                           | may be rebuilt (a service declares again when it starts), kept so the panel is not empty meanwhile | last declaration of a service wins; the bound is counted in the store    | registry store            |
+| scheduler services, pods, jobs                              | `scheduler.announced`, `beat`, `control-changed`, `drained` | may be rebuilt only when the pods restart (they announce once), so it is kept                      | yes: each event changes its entity atomically (section 4.3)              | registry store            |
+| scheduler runs                                              | `scheduler.started`, `progressed`, `finished`               | not rebuilt by anything: kept                                                                      | yes: an event never replaces a later one of its run (section 4.3)        | registry store            |
+| data-source connections                                     | `{area}.opened`, `{area}.closed`                            | not rebuilt (no heartbeat): kept                                                                   | yes: each event changes its connection atomically (section 4.3)          | registry store            |
+| error counts, their alert windows                           | `errors.raised`                                             | may be lost: statistics since the start of the process                                             | no: each replica counts what it took (section 4.4, decided)              | memory                    |
 | `dropped` counters                                          | the bounds                                                  | may be lost: since the start of the process                                                        | no: per process                                                          | memory                    |
 | the logger expiry timer                                     | the `until` of the levels                                   | rebuilt when the levels are loaded                                                                 | each replica arms its own; a second removal of one level changes nothing | memory                    |
 
@@ -39,8 +39,10 @@ replicas of a real server share.
   `dropped`. Two promises whatever the backend: the numbers of a channel have no holes, and a
   read by group moves the cursor atomically before it answers.
 - **`HookRegistryStore`** (`src/store/hook-registry-store.ts`): entries by kind and key (`list`,
-  `put`, `remove`; listed least recently written first, which is the order the bounds of the
-  modules drop by) and counters that only grow (`advance(counter, atLeast)`, `current`).
+  `get`, `count`, `put`, `remove`; listed least recently written first, which is the order the
+  bounds of the modules drop by), `modify(kind, key, change)`, an atomic read-modify-write of one
+  entry at its revision (section 4.3), and counters that only grow (`advance(counter, atLeast)`,
+  `current`).
 - **`hookStores`** (`src/store/hook-stores.ts`) keeps the attached pair; the plumbing
   (`hookChannels`) and the modules read it there. Attached once; a second attach is
   `leyyo.playbook.hook.store.name-taken`. One pair only, so there are no names (the server is one
@@ -55,7 +57,11 @@ replicas of a real server share.
   `HookAppSetup` does it for `HOOK_STORE_DRIVER=postgres` (`SqlPostgres` with the `SQL_POSTGRES_*`
   keys, `PostgresRecordStore`, then the setup). An application that wants another database
   attaches its record store and `HookStoreRecords` before the start; `HookAppSetup` then leaves
-  the stores alone. Only PostgreSQL has a config value: one driver shows the way, and every further
+  the stores alone. `HookAppSetup` opens the database and the record store it attached itself
+  and closes them at shutdown (2026-12-23, found by playbook-t168: the hosts of `@leyyo/sql` and
+  `@leyyo/record` open what is attached before the start, and these are attached during it, from
+  the config; the start with `postgres` failed with `StoreUnavailableError` until then).
+  `HOOK_STORE_SCHEMA` names the PostgreSQL schema of the tables (`public` when unset) (Claude). Only PostgreSQL has a config value: one driver shows the way, and every further
   one is a dependency of the example (Claude).
 - **Collections** (namespace `playbook_hook`, tables `leyyo_playbook_hook_*`): `channels`,
   `channel_items`, `channel_groups`, `registry_entries`, `registry_counters`. They join the schema
@@ -114,7 +120,14 @@ than expected is taken only when the head, read again, says retention moved the 
 **Bounds, as in memory.** Retention: the `floor` moves with every append, the items below it are
 removed right after and are invisible from the moment the head is written. Relay channels over
 `HOOK_MAX_RELAY_CHANNELS`: the least recently written head is removed at the revision read (one
-written meanwhile stays), then its items and groups. Groups over `HOOK_MAX_GROUPS` are dropped
+written meanwhile stays), then its items and groups. A replica that dies between the two leaves
+records of a life that has no head; nothing reads them (their `stream` is gone), and `prune`
+removes them (2026-12-23): it walks the items and the groups life by life (the first record
+above the last `stream` seen, a query per life), and a life is over when the head of its
+channel, read by key, is gone or names another `stream`. A head is written before the first
+record of its life and a `stream` is never used twice, so a life found over stays over. Items
+carry their channel for this since then; one of an older version without it is checked against
+every head. Groups over `HOOK_MAX_GROUPS` are dropped
 when a new group is inserted; idle ones by `prune`. A group's `seenAt` is written again only when
 it is older than a quarter of `HOOK_GROUP_IDLE_MS` or the cursor moves, so an empty poll costs no
 write (Claude). Times are the store's clock (`now()` of the record layer), not the replicas'.
@@ -131,7 +144,7 @@ lists pods and runs, a prune walks every pod. So each module keeps its maps as a
 `RegistryMirror` (`src/store/registry-mirror.ts`) keeps the copy and the store alike. The store
 is the truth; the copy is always rebuilt from it.
 
-1. **Write-through.** A module changes its maps and names the entry (`touch(kind, key)`); the
+1. **Write-through** (what an operator sets; the event-driven modules: section 4.3). A module changes its maps and names the entry (`touch(kind, key)`); the
    mirror writes the entry as it is at that moment (`put`, or `remove` when the module no longer
    has it), one write after the other. The handler of an event returns `settled()`, so the event
    is answered only once its change is in the store, and a failed write fails the event (the
@@ -160,25 +173,103 @@ key, because a module does not read single keys on a miss; it holds a whole kind
 `REGISTRY_MAX_*` entries) and a key it does not have is known to be missing. The safety net of
 `cas.1.5` is the refresh.
 
-#### 4.3 What replicas do not yet agree on
+#### 4.3 The event-driven modules: each entity changed in the store (playbook-159, 2026-12-23)
 
-The copies of the event-driven modules (scheduler, sources, declared loggers) are written
-entry by entry and the last write of an entry wins. A replica that has not refreshed yet writes
-from a copy that may be up to `HOOK_STORE_REFRESH_MS` old:
+Until 2026-12-23 the scheduler, the sources and the declared loggers were mirrored like the
+rest: written entry by entry from a copy up to `HOOK_STORE_REFRESH_MS` old, the last write
+winning. A beat that reached a replica before it had loaded the pod wrote the pod without its
+`announcedAt`, a run was kept under the service `unknown`, a close of a connection the replica
+had not seen open was dropped, and every replica applied the bounds to its own copy.
 
-- A beat that reaches replica B before B loaded the pod replica A took the announcement of
-  writes the pod without its `announcedAt`; a run event that reaches B before B knows the pod is
-  kept under the service `unknown`. The next announcement, or the next event after a refresh,
-  writes them right.
-- The bounds (`REGISTRY_MAX_PODS`, `_RUNS`, `_CONNECTIONS`) are applied per replica to its copy;
-  two replicas may each drop a different oldest entry, so the store may hold a few less than the
-  bound, never more for long.
+Now an event changes its entity **in the store**: `RegistryMirror.change` runs the work in the
+module's queue (after the writes and loads queued before it), the work calls
+`HookRegistryStore.modify`, which reads the entry, hands it to a pure function and writes the
+result at the revision read (again on a lost race, 10 tries on records, then the event fails
+with `RecordConflictError` and the transport sends it again), and the copy takes what the store
+holds afterwards. The handler of an event returns that work, so the event is answered only once
+its change is in the store. The copy is still what every read is answered from, and is still
+loaded again every `HOOK_STORE_REFRESH_MS`; it may be behind, it is never written from.
+
+- `scheduler.announced`: the service (`scheduler-service`): an older version than the stored
+  one changes nothing; the same version keeps the controls of its jobs; a new one declares
+  anew. Then the pod (`scheduler-pod`), then the service's stamp (below).
+- `scheduler.beat`, `scheduler.drained`: the pod, from what the store has of it: `announcedAt`,
+  the service and the drain time are kept; a pod the store does not have is made.
+- `scheduler.control-changed`: the job of the service, when the store has it; the service of an
+  event that names only its pod is read from the copy, else from the store.
+- `scheduler.started`, `progressed`, `finished`: the run (`scheduler-run`) under the service its
+  pod has (the copy, else the store). An event never replaces a later one of its run
+  (`started` < `progressed` < `finished`): a late `progressed` taken by another replica changes
+  nothing (Claude).
+- `{area}.opened`: the connection (`source-connection`), replaced. `{area}.closed`: the
+  connection as the store has it, closed; one the store never saw open keeps nothing.
+- `logger.declared`: the declaration of the service (`logger-declared`), replaced.
+
+**Bounds are counted in the store.** A change that made a new entry counts the kind
+(`count`) and, over the bound, lists the least recently written ones (`list(kind, excess)`) and
+removes each only while it is still as it was listed (a `modify` that compares the entry): two
+replicas that drop at once remove the same oldest entries, and the store ends at the bound, not
+at the bound per replica and not below it. `REGISTRY_MAX_PODS`, `_RUNS`, `_CONNECTIONS` (the
+closed ones first) and `_LOGGER_NAMES` go this way. The count costs one indexed query per new
+pod, run or connection; a beat or a progress of a known entity costs none. The `dropped`
+counters count what this replica really removed.
+
+**A prune goes by the store.** The copy forgets what aged out at once (the reads prune before
+they answer); in the store a pod is removed only while it is still aged out there, a closed
+connection only while it is still closed that long. One that another replica heard of or opened
+again stays and comes back into the copy.
+
+**A service is forgotten only with its last pod, across replicas.** The pods and the service are
+two entries, so "no pod is left" and "remove the service" cannot be one atomic step. A service
+entry carries a `stamp` that every announcement changes twice: with the declaration, and again
+after its pod is written. A replica that forgets a service reads it (with its stamp), then lists
+the pods of the store, and removes the service only at that stamp. An announcement that runs in
+between either has its pod in the list, or stamps the service after the list was read, so the
+removal loses; when the removal came first, the announcement's second step declares the service
+again. Considered and dropped: the pods as a list inside the service entry (every beat of every
+pod of a service would fight for one revision).
+
+**What stays approximate, on purpose** (Claude):
+
+- A run is put under the service its pod has in the copy; only a pod the copy does not know is
+  read from the store. A pod that announces under another service is seen by the other
+  replicas after their next refresh (a pod does not change its service in practice).
+- A bound and a prune that run at the same moment may leave the store a few entries under the
+  bound; never over it once the last new entry was counted.
+- The list routes of the panel are answered from the copy, up to `HOOK_STORE_REFRESH_MS` behind
+  for what other replicas took.
 - Two replicas whose timers expire one logger level both send its removal (two commands, two
-  versions, the same effect on the pods).
+  versions, the same effect on the pods). Not part of playbook-159.
 
-One replica, and a restart of it, have none of this. Closing it for several replicas means the
-modules read and change each entity in the store per event (asynchronous registries with a
-`modify` per pod, run and connection) instead of mirroring a copy: section 6.
+#### 4.4 Error counts and alert windows stay per replica (Claude, 2026-12-23)
+
+Decided not to put them in the store. What was weighed:
+
+- **A shared count per raised error** is a `modify` (a read and a write at a revision) of one
+  record per service and error name, for every `errors.raised`. That event is the one whose rate
+  follows the failures of the services: in an incident every pod of a service reports the same
+  name at the same moment, to every replica, and all of them fight for one revision. Lost races
+  are retried, and after ten the event fails and the transport sends it again, which adds load
+  exactly when the server is needed. The pods already fold a flood into one event with a count
+  (playbook-t42); the server would turn each back into a contended write.
+- **Counts flushed per replica and added up when read** (one entry per replica, service and
+  name, written every few seconds) make the listed counts right within an interval at a bounded
+  cost. They do not make the alerts right: "`count` within `withinMs`, once per window" needs
+  the windows of the replicas added up and exactly one replica to send the alert, so a claim
+  per rule and window on top, and the entries of a replica that died must age out without being
+  counted twice or lost. That is a second mechanism with its own races for a number that is a
+  statistic "since the start of the process" by design (section 1).
+- **What an operator sees on two replicas today:** the list of the counts is answered with the
+  counts of the replica that took the request, so two requests may show different numbers, each
+  about its share. An alert of `count` within `withinMs` is sent when one replica alone took
+  that many: with R replicas up to `R × (count − 1) + 1` errors may pass before it, and each
+  replica may send its own alert for one window (at most R). The rules themselves, their
+  versions and the commands to the pods are shared and exact.
+
+So neither variant is both cheap and correct. An operator who runs replicas sets `count` to the
+share one replica sees, or reads the errors where they are complete (the logs and traces of the
+services). If exact alerts are needed later, the place is a windowed counter of the store layer
+(an atomic increment with an expiry), not a `modify` per error; `@leyyo/record` has none today.
 
 ### 5. Verified
 
@@ -189,6 +280,24 @@ modules read and change each entity in the store per event (asynchronous registr
   retention, the relay bound, the group bounds, a read cut at a hole, the registry contract on
   records and in memory, a restart of every module, another replica's rule answered here, and the
   memory refusal.
+- `workspaces/hook/test/hook-replicas.test.ts` (playbook-t160 to playbook-t167, playbook-t169),
+  two replicas of a module (`$testReplica`: its own copy and its own store object) on one memory
+  record store, with events on both at once: a beat and a drain of one pod merged with its
+  announcement, a run under its real service and never set back, the bounds of pods, runs,
+  connections and logger names held in the store (not per replica, not below), a prune that
+  leaves what another replica heard of again, a service kept when an announcement races its
+  removal (both interleavings forced with a store that pauses), a close on the replica that
+  never saw the open, `modify` from two replicas without a lost change on records and in
+  memory, and the prune of records without a head. The tests fail when the stamp is not
+  compared, when the second stamp of an announcement is left out, and when the prune skips the
+  orphans (checked by breaking each once).
+- `workspaces/hook/test/hook-store-postgres.test.ts` (playbook-t168): the real start of the
+  application (`lifecycle.start()` with `HOOK_STORE_DRIVER=postgres`) against `ly-postgres` of
+  leyyo/docker-compose, in a schema of its own (`HOOK_STORE_SCHEMA`), dropped at the end: the
+  stores open, what another replica writes on the same tables arrives through the refresh loop
+  of `HookStoreHost`, a relay channel's records without a head are pruned, and a restart loads
+  everything again. It runs when `SQL_POSTGRES_HOST` is set and is skipped otherwise, so
+  `npm run check` needs no container. Run 2026-12-23, passed.
 - 2026-12-23, once by hand on PostgreSQL (`ly-postgres` of leyyo/docker-compose) through
   `@leyyo/record-postgres`: the same appends and shared polls from two store objects, a restart,
   retention, the relay bound, the prune of idle groups, and the registry entries and counters. It
@@ -196,15 +305,12 @@ modules read and change each entity in the store per event (asynchronous registr
 
 ### 6. Open
 
-- The event-driven modules on several replicas (4.3): entity-wise reads and writes in the store
-  instead of a mirrored copy.
-- Error counts and the alert windows are per replica: an alert of `count` within `withinMs` fires
-  when one replica took that many. Shared counts need a `modify` per raised error (a write per
-  error), or the counts of the replicas added up when they are read.
-- A relay channel dropped by a replica that dies between removing the head and removing the
-  items leaves those items and groups in the store; nothing reads them (their `stream` is gone),
-  and nothing removes them yet.
 - Only PostgreSQL has a `HOOK_STORE_DRIVER` value; the stores run on any record store attached in
   code. They were run on the memory record store and on PostgreSQL, not on the document stores.
-- `prune` and `channels()` of the records store read every head (pages of 1000); fine for the
-  bounded number of channels of a hook server.
+  The two-replica tests of the modules (section 5) run on the memory record store only.
+- `prune` and `channels()` of the records store read every head (pages of 1000), and the prune
+  walks the items and the groups life by life (a query per channel); fine for the bounded number
+  of channels of a hook server.
+- Forgetting a service lists every pod of the store (up to `REGISTRY_MAX_PODS`); it runs only
+  when a pod was removed or a copy has a service without a pod.
+- The logger levels of two replicas expire twice (section 4.3).

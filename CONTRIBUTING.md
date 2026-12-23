@@ -29,7 +29,9 @@ Docker catalog.
 State that must outlive the process goes through a store contract attached by the application
 (`docs/design.md`; `hookStores` of the hook server): a memory implementation for one process and
 the tests, one on the system records of `@leyyo/record` for replicas. A module never opens a
-database of its own.
+database of its own. What several replicas may change at once is changed in the store with an
+atomic step (`HookRegistryStore.modify`), never written from a copy; its tests run two replicas
+of the module (`$testReplica`) on one memory record store.
 
 ## Tests
 
@@ -49,6 +51,10 @@ database of its own.
   failed); config
   keys of a test go through `testTool.source(keys)` of `@leyyo/core/testing`, which also has
   `codeOf` for the developer errors.
+- A test against a real server runs when the keys of its catalog entry are set
+  (`SQL_POSTGRES_HOST` for `ly-postgres` of leyyo/docker-compose) and is skipped otherwise
+  (`describe.skipIf`), so `npm run check` needs no container; it keeps its tables in a schema of
+  its own and drops it at the end.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
 - A test process is one service: `systemInfo.serviceName`, the workspace's package name without
   its scope. Another service is played by events that name it (`service`, `pod`); a command for

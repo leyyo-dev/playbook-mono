@@ -1,4 +1,8 @@
-import type { HookRegistryEntry, HookRegistryStore } from './hook-registry-store.ts';
+import type {
+  HookRegistryEntry,
+  HookRegistryStore,
+  HookRegistryValue,
+} from './hook-registry-store.ts';
 
 /**
  * The entries of the modules in the memory of the process: the default for one process and for
@@ -21,13 +25,48 @@ export class MemoryHookRegistryStore implements HookRegistryStore {
   /**
    *
    */
-  list(kind: string): Promise<readonly HookRegistryEntry[]> {
+  list(kind: string, limit?: number): Promise<readonly HookRegistryEntry[]> {
     return Promise.resolve(
-      [...(this._kinds.get(kind) ?? [])].map(([key, value]) => ({
+      [...(this._kinds.get(kind) ?? [])].slice(0, limit).map(([key, value]) => ({
         key,
         value: structuredClone(value),
       })),
     );
+  }
+
+  /**
+   *
+   */
+  count(kind: string): Promise<number> {
+    return Promise.resolve(this._kinds.get(kind)?.size ?? 0);
+  }
+
+  /**
+   *
+   */
+  get(kind: string, key: string): Promise<HookRegistryValue | undefined> {
+    const value = this._kinds.get(kind)?.get(key);
+    return Promise.resolve(value === undefined ? undefined : structuredClone(value));
+  }
+
+  /**
+   * One step of the process, so nothing gets between the read and the write.
+   */
+  modify(
+    kind: string,
+    key: string,
+    change: (current: HookRegistryValue | undefined) => HookRegistryValue | undefined,
+  ): Promise<HookRegistryValue | undefined> {
+    const current = this._kinds.get(kind)?.get(key);
+    const next = change(current);
+    if (next === undefined) {
+      this._kinds.get(kind)?.delete(key);
+      return Promise.resolve(undefined);
+    }
+    if (next === current) {
+      return Promise.resolve(structuredClone(current));
+    }
+    return this.put(kind, key, next).then(() => structuredClone(next));
   }
 
   /**

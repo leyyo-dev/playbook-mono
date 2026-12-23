@@ -24,4 +24,10 @@ export class HookStoreConfig {
    */
   @Field('leyyo.core.Integer')
   refreshMs = 2000;
+  /**
+   * `HOOK_STORE_SCHEMA`: the PostgreSQL schema the tables of `HOOK_STORE_DRIVER=postgres` live
+   * in, made when missing; `public` when unset.
+   */
+  @Field('leyyo.core.PlainText | undefined')
+  schema: string | undefined;
 }

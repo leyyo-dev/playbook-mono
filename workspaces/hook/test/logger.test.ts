@@ -162,9 +162,9 @@ describe('levels for every service and for one', () => {
     assert.equal(loggerRegistry.stateOf().levels['a.*'], 'info');
   });
 
-  test('[playbook-t85] a malformed declaration is dropped', () => {
+  test('[playbook-t85] a malformed declaration is dropped', async () => {
     const before = loggerRegistry.declarations().length;
-    loggerRegistry.declared({ loggers: 'x' }, { transport: 'http' });
+    await loggerRegistry.declared({ loggers: 'x' }, { transport: 'http' });
     assert.equal(loggerRegistry.declarations().length, before);
   });
 });

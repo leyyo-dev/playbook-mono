@@ -6,9 +6,11 @@ import {
   type LogLevel,
   type StopWork,
 } from '@leyyo/core';
+import { isDeepStrictEqual } from 'node:util';
 import { RegistryConfig } from '../config/registry.config.ts';
 import { HookLimitReachedError } from '../hooks/errors/hook-limit-reached.error.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
+import type { HookRegistryStore, HookRegistryValue } from '../store/hook-registry-store.ts';
 import { hookStores } from '../store/hook-stores.ts';
 import { RegistryMirror } from '../store/registry-mirror.ts';
 
@@ -87,6 +89,8 @@ interface LoggerDropped {
 }
 
 const GLOBAL = '';
+/** The kind of the declarations in the registry store. */
+const DECLARED_KIND = 'logger-declared';
 /** The longest a timer of Node waits (about 24.8 days); a later `until` is waited for in steps. */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -104,8 +108,9 @@ const textOf = (value: unknown): string | undefined =>
  * Each change goes down on `logger.levels-changed` with a version above every one before; a pod
  * that starts asks `logger.levels` and takes the whole state (`HUB_LOGGER_SHOULD_FETCH_ON_START`),
  * so a level survives a restart of the pods. It also keeps the logger names the services declare
- * (`logger.declared`), for the panel to choose from. The levels (the kind `logger-level`) and the
- * declarations (`logger-declared`) are written through to the registry store, and the versions
+ * (`logger.declared`), for the panel to choose from. The levels (the kind `logger-level`) are
+ * written through to the registry store and the declarations (`logger-declared`) are changed
+ * there per event, and the versions
  * come from its counter `logger-version`, so they outlive a restart and replicas agree on them.
  */
 class LoggerRegistry {
@@ -118,38 +123,43 @@ class LoggerRegistry {
   /** Cancels the planned expiry of the next `until`. */
   private _cancelExpiry: StopWork | undefined;
   private _dropped: LoggerDropped = { declarations: 0, expired: 0 };
-  private readonly _mirror = new RegistryMirror('logger', {
-    'logger-level': {
-      read: (key) => {
-        const [scope = GLOBAL, name = ''] = key.split('\n');
-        const kept = this._levels.get(scope)?.get(name);
-        return kept === undefined ? undefined : { ...kept };
+  private readonly _mirror: RegistryMirror;
+
+  /** @param _store The registry store of this copy; the server's unless a test plays a replica. */
+  constructor(private readonly _store: () => HookRegistryStore = () => hookStores.registry) {
+    this._mirror = new RegistryMirror(
+      'logger',
+      {
+        'logger-level': {
+          read: (key) => {
+            const [scope = GLOBAL, name = ''] = key.split('\n');
+            const kept = this._levels.get(scope)?.get(name);
+            return kept === undefined ? undefined : { ...kept };
+          },
+          restore: (entries) => {
+            this._levels.clear();
+            for (const { value } of entries) {
+              const level = value as unknown as LoggerLevel;
+              const scope = level.service ?? GLOBAL;
+              const kept = this._levels.get(scope) ?? new Map<string, LoggerLevel>();
+              kept.set(level.key, level);
+              this._levels.set(scope, kept);
+            }
+            this._arm();
+          },
+        },
+        [DECLARED_KIND]: {
+          restore: (entries) => {
+            this._declared.clear();
+            for (const { key, value } of entries) {
+              this._declared.set(key, value as unknown as DeclaredLoggers);
+            }
+          },
+        },
       },
-      restore: (entries) => {
-        this._levels.clear();
-        for (const { value } of entries) {
-          const level = value as unknown as LoggerLevel;
-          const scope = level.service ?? GLOBAL;
-          const kept = this._levels.get(scope) ?? new Map<string, LoggerLevel>();
-          kept.set(level.key, level);
-          this._levels.set(scope, kept);
-        }
-        this._arm();
-      },
-    },
-    'logger-declared': {
-      read: (key) => {
-        const kept = this._declared.get(key);
-        return kept === undefined ? undefined : { ...kept };
-      },
-      restore: (entries) => {
-        this._declared.clear();
-        for (const { key, value } of entries) {
-          this._declared.set(key, value as unknown as DeclaredLoggers);
-        }
-      },
-    },
-  });
+      this._store,
+    );
+  }
 
   /** Registers the logger area on the plumbing; once. */
   register(): void {
@@ -157,10 +167,7 @@ class LoggerRegistry {
       return;
     }
     this._isRegistered = true;
-    hookChannels.onEvent(LOGGER_CHANNELS.declared, (data, sender) => {
-      this.declared(data, sender);
-      return this._mirror.settled();
-    });
+    hookChannels.onEvent(LOGGER_CHANNELS.declared, (data, sender) => this.declared(data, sender));
     hookChannels.onRequest(LOGGER_CHANNELS.levels, async (data) => {
       // Another replica may have changed a level since this one last read the store.
       await this.sync();
@@ -170,32 +177,57 @@ class LoggerRegistry {
     hookChannels.reserve(LOGGER_CHANNELS.levelsChanged);
   }
 
-  /** Takes `logger.declared`: the names replace the service's last declaration. */
-  declared(data: unknown, sender: HookSender): void {
+  /**
+   * Takes `logger.declared`: the names replace the service's last declaration in the store, and
+   * the least recently declared services the store has over `REGISTRY_MAX_LOGGER_NAMES` names
+   * are forgotten (one declared again since it was listed stays). Resolves once that is done.
+   */
+  declared(data: unknown, sender: HookSender): Promise<void> {
     const loggers = isRecord(data) ? data['loggers'] : undefined;
     const service = isRecord(data) ? textOf(data['service']) : undefined;
     if (service === undefined || !Array.isArray(loggers)) {
       log.warn('malformed logger declaration dropped', { transport: sender.transport });
-      return;
+      return Promise.resolve();
     }
     const max = Math.max(1, config.get(RegistryConfig).maxLoggerNames);
     const names = [...new Set(loggers.filter((l): l is string => textOf(l) !== undefined))]
       .sort()
       .slice(0, max);
-    this._declared.delete(service);
-    this._declared.set(service, { service, loggers: names, declaredAt: new Date().toISOString() });
-    this._mirror.touch('logger-declared', service);
-    let total = [...this._declared.values()].reduce((sum, d) => sum + d.loggers.length, 0);
-    for (const [name, declaration] of this._declared) {
-      if (total <= max || name === service) {
-        break;
+    const declaration: DeclaredLoggers = {
+      service,
+      loggers: names,
+      declaredAt: new Date().toISOString(),
+    };
+    return this._mirror.change(async (store) => {
+      const written = await store.modify(DECLARED_KIND, service, () => ({ ...declaration }));
+      this._setDeclared(service, written);
+      const entries = await store.list(DECLARED_KIND);
+      const sizeOf = (value: HookRegistryValue): number =>
+        (value as unknown as DeclaredLoggers).loggers.length;
+      let total = entries.reduce((sum, e) => sum + sizeOf(e.value), 0);
+      for (const { key, value } of entries) {
+        if (total <= max) {
+          break;
+        }
+        if (key === service) {
+          continue;
+        }
+        const was = { isDropped: false };
+        const entry = await store.modify(DECLARED_KIND, key, (current) => {
+          was.isDropped = current !== undefined && isDeepStrictEqual(current, value);
+          return was.isDropped ? undefined : current;
+        });
+        this._setDeclared(key, entry);
+        // What stays was declared again: its new size is counted by the next declaration.
+        total -= sizeOf(value);
+        if (was.isDropped) {
+          this._dropped = { ...this._dropped, declarations: this._dropped.declarations + 1 };
+          log.info('logger declaration forgotten over REGISTRY_MAX_LOGGER_NAMES', {
+            service: key,
+          });
+        }
       }
-      this._declared.delete(name);
-      this._mirror.touch('logger-declared', name);
-      total -= declaration.loggers.length;
-      this._dropped = { ...this._dropped, declarations: this._dropped.declarations + 1 };
-      log.info('logger declaration forgotten over REGISTRY_MAX_LOGGER_NAMES', { service: name });
-    }
+    });
   }
 
   /**
@@ -312,7 +344,7 @@ class LoggerRegistry {
       return;
     }
     await this._mirror.load();
-    this._version = Math.max(this._version, await hookStores.registry.current('logger-version'));
+    this._version = Math.max(this._version, await this._store().current('logger-version'));
   }
 
   /** The logger names of every service, the most recently declared first. */
@@ -335,9 +367,22 @@ class LoggerRegistry {
     this._arm();
   }
 
-  /** What was forgotten since the start. */
+  /** What this process forgot since its start. */
   get dropped(): LoggerDropped {
     return this._dropped;
+  }
+
+  /** Another replica of the module: its own copy on a registry store. Only for tests. */
+  $testReplica(store: HookRegistryStore): LoggerRegistry {
+    return new LoggerRegistry(() => store);
+  }
+
+  /** Sets a declaration of the copy to what the store holds, the most recently declared last. */
+  private _setDeclared(service: string, value: HookRegistryValue | undefined): void {
+    this._declared.delete(service);
+    if (value !== undefined) {
+      this._declared.set(service, value as unknown as DeclaredLoggers);
+    }
   }
 
   /**

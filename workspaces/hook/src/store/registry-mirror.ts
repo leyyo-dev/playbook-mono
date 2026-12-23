@@ -1,11 +1,14 @@
 import { backgroundWork, logger } from '@leyyo/core';
-import type { HookRegistryEntry } from './hook-registry-store.ts';
+import type { HookRegistryEntry, HookRegistryStore } from './hook-registry-store.ts';
 import { hookStores } from './hook-stores.ts';
 
 /** One kind of entries of a module, as the mirror reads and restores it. */
 export interface MirrorKind {
-  /** The entry of a key as the module keeps it now; `undefined` when it keeps none. */
-  read(key: string): Readonly<Record<string, unknown>> | undefined;
+  /**
+   * The entry of a key as the module keeps it now; `undefined` when it keeps none. Only a kind
+   * that is written through (`touch`) has it; a kind changed in the store (`change`) has none.
+   */
+  read?(key: string): Readonly<Record<string, unknown>> | undefined;
   /** Replaces what the module keeps of the kind with the entries, least recently written first. */
   restore(entries: readonly HookRegistryEntry[]): void;
 }
@@ -13,11 +16,16 @@ export interface MirrorKind {
 const log = logger.named('leyyo.playbook.hook.RegistryMirror');
 
 /**
- * Keeps a module's copy and the registry store alike (`docs/design.md`, section 4): the module
- * works on its own maps, which stay the copy every read is served from, and names each entry it
- * changed (`touch`); the mirror writes those through to the store, one after the other, and
- * builds the maps again from the store at the start and when another replica may have written
- * (`sync`). The store is the truth, the maps are a copy that is rebuilt from it.
+ * Keeps a module's copy and the registry store alike (`docs/design.md`, section 4): the module's
+ * maps are the copy every read is served from, and the mirror builds them again from the store at
+ * the start and when another replica may have written (`sync`). The store is the truth. Two ways
+ * to change it, both one after the other in one queue with the loads:
+ *
+ * - `touch`: what an operator sets. The module changes its maps and names the entry; the mirror
+ *   writes it through as it is then.
+ * - `change`: what the events of the services tell. The work changes each entity in the store
+ *   (`HookRegistryStore.modify`) and puts what the store then holds into the maps, so a replica
+ *   whose copy is behind still merges with what the others wrote.
  */
 export class RegistryMirror {
   /** The keys changed since the last write, by kind. */
@@ -30,11 +38,31 @@ export class RegistryMirror {
   constructor(
     private readonly _owner: string,
     private readonly _kinds: Readonly<Record<string, MirrorKind>>,
+    /** The store of this copy: the server's, or a replica's own in a test. */
+    private readonly _store: () => HookRegistryStore = () => hookStores.registry,
   ) {}
 
   /** Whether other replicas write the same store, so the copy may be behind. */
   get isShared(): boolean {
-    return hookStores.registry.isShared;
+    return this._store().isShared;
+  }
+
+  /**
+   * Runs work that changes entities in the store and the copy after them, after everything
+   * queued before it (no load reads the store in the middle of it). Rejects with what the work
+   * threw; a caller that does not wait still has the failure logged, and a stop waits for the
+   * work.
+   */
+  change(work: (store: HookRegistryStore) => Promise<void>): Promise<void> {
+    const run = this._enqueue(() => work(this._store()));
+    backgroundWork.defer(
+      run.catch((e: unknown) => {
+        log.warn('changing registry entries failed; the next load builds the copy again', e, {
+          owner: this._owner,
+        });
+      }),
+    );
+    return run;
   }
 
   /**
@@ -68,11 +96,13 @@ export class RegistryMirror {
   }
 
   /**
-   * Resolves when every change noted so far is in the store; rejects with what the write threw
-   * (the entries stay noted and are written again with the next change).
+   * Resolves when every change so far (noted with `touch`, queued with `change`) is done; rejects
+   * with what the write of the noted entries threw (they stay noted and are written again with
+   * the next change).
    */
   settled(): Promise<void> {
-    return this._pending ?? this._tail;
+    const pending = this._pending;
+    return this._tail.then(() => pending);
   }
 
   /**
@@ -83,7 +113,7 @@ export class RegistryMirror {
   load(): Promise<void> {
     return this._enqueue(async () => {
       await this._flush();
-      const store = hookStores.registry;
+      const store = this._store();
       const lists = new Map<string, readonly HookRegistryEntry[]>();
       for (const kind of Object.keys(this._kinds)) {
         lists.set(kind, await store.list(kind));
@@ -104,7 +134,7 @@ export class RegistryMirror {
 
   /** Raises a counter of the store (`HookRegistryStore.advance`). */
   advance(counter: string, atLeast?: number): Promise<number> {
-    return hookStores.registry.advance(counter, atLeast);
+    return this._store().advance(counter, atLeast);
   }
 
   /** Forgets the changes noted and not yet written. Only for tests. */
@@ -114,14 +144,14 @@ export class RegistryMirror {
 
   /** Writes the touched entries; the ones not written stay noted when a write fails. */
   private async _flush(): Promise<void> {
-    const store = hookStores.registry;
+    const store = this._store();
     const todo = [...this._touched].flatMap(([kind, keys]) =>
       [...keys].map((key) => ({ kind, key })),
     );
     this._touched.clear();
     for (const [index, { kind, key }] of todo.entries()) {
       try {
-        const value = this._kinds[kind]?.read(key);
+        const value = this._kinds[kind]?.read?.(key);
         await (value === undefined ? store.remove(kind, key) : store.put(kind, key, value));
       } catch (e) {
         for (const left of todo.slice(index)) {

@@ -1,6 +1,8 @@
 import { config, logger, type SecretDigest } from '@leyyo/core';
+import { isDeepStrictEqual } from 'node:util';
 import { RegistryConfig } from '../config/registry.config.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
+import type { HookRegistryStore, HookRegistryValue } from '../store/hook-registry-store.ts';
 import { hookStores } from '../store/hook-stores.ts';
 import { RegistryMirror } from '../store/registry-mirror.ts';
 
@@ -133,37 +135,53 @@ const identityOf = (data: Record<string, unknown>): SourceIdentity | undefined =
     ? { service: data['service'], pod: data['pod'], area: data['area'], name: data['name'] }
     : undefined;
 
+/** The kind of the connections in the registry store. */
+const KIND = 'source-connection';
+
+const entryOf = (value: HookRegistryValue | undefined): KeptConnection | undefined =>
+  value as unknown as KeptConnection | undefined;
+
+const valueOf = (entry: KeptConnection): HookRegistryValue => entry as unknown as HookRegistryValue;
+
 /**
  * The module of the data-source areas: the connections of every service from `{area}.opened` and
- * `{area}.closed` (each event names its service and pod), kept in memory, and which services use the same secret (equal digests). It
- * registers its channels on the hook plumbing with `register()` and answers the request
- * `sources.connections`.
+ * `{area}.closed` (each event names its service and pod), and which services use the same secret
+ * (equal digests). It registers its channels on the hook plumbing with `register()` and answers
+ * the request `sources.connections`.
  *
- * Bounded: a closed connection is forgotten `REGISTRY_CLOSED_CONNECTION_TTL_MS` after its close,
- * and at most `REGISTRY_MAX_CONNECTIONS` are kept (the oldest closed ones go first, then the oldest
- * open ones: a pod that died without closing leaves open ones behind). Logged and counted
- * (`dropped`).
+ * Every event changes its connection in the registry store with an atomic read-modify-write (the
+ * kind `source-connection`; `docs/design.md`, section 4.3), so a close taken by a replica that
+ * never saw the open still closes it; the map here is the copy the reads are answered from.
+ *
+ * Bounded, against the store: a closed connection is forgotten
+ * `REGISTRY_CLOSED_CONNECTION_TTL_MS` after its close, and at most `REGISTRY_MAX_CONNECTIONS` are
+ * kept (the oldest closed ones go first, then the oldest open ones: a pod that died without
+ * closing leaves open ones behind). Logged and counted (`dropped`).
  */
 class SourceRegistry {
   /** Least recently opened or closed first. */
   private readonly _connections = new Map<string, KeptConnection>();
   private _isRegistered = false;
   private _dropped: SourcesDropped = { closed: 0, capped: 0 };
-  /** The connections are written through to the registry store (the kind `source-connection`). */
-  private readonly _mirror = new RegistryMirror('sources', {
-    'source-connection': {
-      read: (key) => {
-        const kept = this._connections.get(key);
-        return kept === undefined ? undefined : { ...kept };
+  private readonly _mirror: RegistryMirror;
+
+  /** @param store The registry store of this copy; the server's unless a test plays a replica. */
+  constructor(store?: () => HookRegistryStore) {
+    this._mirror = new RegistryMirror(
+      'sources',
+      {
+        [KIND]: {
+          restore: (entries) => {
+            this._connections.clear();
+            for (const { key, value } of entries) {
+              this._set(key, entryOf(value));
+            }
+          },
+        },
       },
-      restore: (entries) => {
-        this._connections.clear();
-        for (const { key, value } of entries) {
-          this._connections.set(key, value as unknown as KeptConnection);
-        }
-      },
-    },
-  });
+      store,
+    );
+  }
 
   /** Registers the channels of every data-source area on the plumbing; once. */
   register(): void {
@@ -173,31 +191,29 @@ class SourceRegistry {
     this._isRegistered = true;
     for (const area of SOURCE_AREAS) {
       // Each event answers once what it changed is in the registry store.
-      hookChannels.onEvent(`${area}.opened`, (data, sender) => {
-        this.opened(data, sender);
-        return this._mirror.settled();
-      });
-      hookChannels.onEvent(`${area}.closed`, (data, sender) => {
-        this.closed(data, sender);
-        return this._mirror.settled();
-      });
+      hookChannels.onEvent(`${area}.opened`, (data, sender) => this.opened(data, sender));
+      hookChannels.onEvent(`${area}.closed`, (data, sender) => this.closed(data, sender));
     }
     hookChannels.onRequest('sources.connections', (data) =>
       this.connections(isRecord(data) ? this._filterOf(data) : {}),
     );
   }
 
-  /** Takes `{area}.opened`; malformed data (no service, pod, area or name) is dropped with a warning. */
-  opened(data: unknown, sender: HookSender): void {
+  /**
+   * Takes `{area}.opened`; malformed data (no service, pod, area or name) is dropped with a
+   * warning. Resolves once the connection is in the store.
+   */
+  opened(data: unknown, sender: HookSender): Promise<void> {
     const id = isRecord(data) ? identityOf(data) : undefined;
     if (!isRecord(data) || id === undefined) {
       log.warn('malformed opened event dropped', { transport: sender.transport });
-      return;
+      return Promise.resolve();
     }
     // Wire data: every field is checked, nothing is taken on trust from the type.
     const section = data['config'];
     const sharedWith = data['sharedWith'];
-    this._keep(this._keyOf(id), {
+    const key = this._keyOf(id);
+    const view: SourceConnection = {
       ...id,
       tech: textOf(data['tech']),
       driver: textOf(data['driver']),
@@ -218,30 +234,42 @@ class SourceRegistry {
         : {}),
       isOpen: true,
       openedAt: textOf(data['openedAt']),
+    };
+    return this._mirror.change(async (store) => {
+      const was = { isNew: false };
+      const entry = await store.modify(KIND, key, (current) => {
+        was.isNew = current === undefined;
+        return valueOf({ view });
+      });
+      this._set(key, entryOf(entry));
+      if (was.isNew) {
+        await this._bound(store);
+      }
     });
   }
 
-  /** Takes `{area}.closed`; a connection never seen open is dropped. */
-  closed(data: unknown, sender: HookSender): void {
+  /** Takes `{area}.closed`; a connection the store never saw open is dropped. */
+  closed(data: unknown, sender: HookSender): Promise<void> {
     const id = isRecord(data) ? identityOf(data) : undefined;
     if (!isRecord(data) || id === undefined) {
       log.warn('malformed closed event dropped', { transport: sender.transport });
-      return;
+      return Promise.resolve();
     }
     const key = this._keyOf(id);
-    const known = this._connections.get(key)?.view;
-    if (known !== undefined) {
-      this._keep(
-        key,
-        {
-          ...known,
-          isOpen: false,
-          closedAt: textOf(data['closedAt']),
-          openMs: typeof data['openMs'] === 'number' ? data['openMs'] : 0,
-        },
-        Date.now(),
-      );
-    }
+    const closedAt = textOf(data['closedAt']);
+    const openMs = typeof data['openMs'] === 'number' ? data['openMs'] : 0;
+    return this._mirror.change(async (store) => {
+      const entry = await store.modify(KIND, key, (current) => {
+        const kept = entryOf(current);
+        return kept === undefined
+          ? undefined
+          : valueOf({
+              view: { ...kept.view, isOpen: false, closedAt, openMs },
+              closedSeenAt: Date.now(),
+            });
+      });
+      this._set(key, entryOf(entry));
+    });
   }
 
   /** The connections, by service, pod, area and name; what aged out is forgotten first. */
@@ -281,24 +309,38 @@ class SourceRegistry {
   }
 
   /**
-   * Forgets the connections closed `REGISTRY_CLOSED_CONNECTION_TTL_MS` ago or earlier; logged and
-   * counted. The pruner calls it on a timer; the reads call it too.
+   * Forgets the connections closed `REGISTRY_CLOSED_CONNECTION_TTL_MS` ago or earlier: the copy at
+   * once, the store while the connection is still closed that long there (one opened again since
+   * comes back into the copy). Logged and counted once the store answered (`settled`). The pruner
+   * calls it on a timer; the reads call it too.
    */
   prune(): void {
     const ttl = Math.max(1, config.get(RegistryConfig).closedConnectionTtlMs);
-    const now = Date.now();
-    let closed = 0;
-    for (const [key, kept] of this._connections) {
-      if (kept.closedSeenAt !== undefined && now - kept.closedSeenAt >= ttl) {
-        this._connections.delete(key);
-        this._mirror.touch('source-connection', key);
-        closed += 1;
+    const isAged = (kept: KeptConnection | undefined): boolean =>
+      kept?.closedSeenAt !== undefined && Date.now() - kept.closedSeenAt >= ttl;
+    const aged = [...this._connections].filter(([, kept]) => isAged(kept)).map(([key]) => key);
+    if (aged.length === 0) {
+      return;
+    }
+    for (const key of aged) {
+      this._connections.delete(key);
+    }
+    void this._mirror.change(async (store) => {
+      let closed = 0;
+      for (const key of aged) {
+        const was = { isDropped: false };
+        const entry = await store.modify(KIND, key, (current) => {
+          was.isDropped = isAged(entryOf(current));
+          return was.isDropped ? undefined : current;
+        });
+        this._set(key, entryOf(entry));
+        closed += was.isDropped ? 1 : 0;
       }
-    }
-    if (closed > 0) {
-      this._dropped = { ...this._dropped, closed: this._dropped.closed + closed };
-      log.info('closed connections forgotten', { dropped: closed, closedConnectionTtlMs: ttl });
-    }
+      if (closed > 0) {
+        this._dropped = { ...this._dropped, closed: this._dropped.closed + closed };
+        log.info('closed connections forgotten', { dropped: closed, closedConnectionTtlMs: ttl });
+      }
+    });
   }
 
   /** Builds the connections again from the registry store; the application does at its start. */
@@ -316,9 +358,14 @@ class SourceRegistry {
     return this._mirror.settled();
   }
 
-  /** What was forgotten since the start. */
+  /** What this process forgot since its start. */
   get dropped(): SourcesDropped {
     return this._dropped;
+  }
+
+  /** Another replica of the module: its own copy on a registry store. Only for tests. */
+  $testReplica(store: HookRegistryStore): SourceRegistry {
+    return new SourceRegistry(() => store);
   }
 
   /**
@@ -332,41 +379,52 @@ class SourceRegistry {
     this._dropped = { closed: 0, capped: 0 };
   }
 
-  /**
-   * Keeps a connection last and forgets the ones over `REGISTRY_MAX_CONNECTIONS`: the oldest
-   * closed ones first, then the oldest open ones.
-   */
-  private _keep(key: string, view: SourceConnection, closedSeenAt?: number): void {
+  /** Sets a connection of the copy to what the store holds, the most recently written last. */
+  private _set(key: string, kept: KeptConnection | undefined): void {
     this._connections.delete(key);
-    this._connections.set(key, { view, ...(closedSeenAt === undefined ? {} : { closedSeenAt }) });
-    this._mirror.touch('source-connection', key);
+    if (kept !== undefined) {
+      this._connections.set(key, kept);
+    }
+  }
+
+  /**
+   * Forgets the connections the store has over `REGISTRY_MAX_CONNECTIONS`: the oldest closed ones
+   * first, then the oldest open ones. Counted in the store, so every replica drops against the
+   * same number; a connection written since it was listed stays.
+   */
+  private async _bound(store: HookRegistryStore): Promise<void> {
     const max = Math.max(1, config.get(RegistryConfig).maxConnections);
-    let excess = this._connections.size - max;
-    if (excess <= 0) {
+    if ((await store.count(KIND)) <= max) {
       return;
     }
-    const entries = [...this._connections];
+    const entries = await store.list(KIND);
+    const isOpen = (value: HookRegistryValue): boolean => entryOf(value)?.view.isOpen === true;
     const victims = [
-      ...entries.filter(([, k]) => !k.view.isOpen),
-      ...entries.filter(([, k]) => k.view.isOpen),
-    ];
+      ...entries.filter((e) => !isOpen(e.value)),
+      ...entries.filter((e) => isOpen(e.value)),
+    ].slice(0, Math.max(0, entries.length - max));
+    let dropped = 0;
     let open = 0;
-    for (const [name, kept] of victims) {
-      if (excess <= 0) {
-        break;
+    for (const { key, value } of victims) {
+      const was = { isDropped: false };
+      const entry = await store.modify(KIND, key, (current) => {
+        was.isDropped = current !== undefined && isDeepStrictEqual(current, value);
+        return was.isDropped ? undefined : current;
+      });
+      this._set(key, entryOf(entry));
+      if (was.isDropped) {
+        dropped += 1;
+        open += isOpen(value) ? 1 : 0;
       }
-      this._connections.delete(name);
-      this._mirror.touch('source-connection', name);
-      open += kept.view.isOpen ? 1 : 0;
-      excess -= 1;
     }
-    const dropped = entries.length - this._connections.size;
-    this._dropped = { ...this._dropped, capped: this._dropped.capped + dropped };
-    log.warn('connections forgotten over REGISTRY_MAX_CONNECTIONS', {
-      dropped,
-      open,
-      maxConnections: max,
-    });
+    if (dropped > 0) {
+      this._dropped = { ...this._dropped, capped: this._dropped.capped + dropped };
+      log.warn('connections forgotten over REGISTRY_MAX_CONNECTIONS', {
+        dropped,
+        open,
+        maxConnections: max,
+      });
+    }
   }
 
   private _filterOf(data: Record<string, unknown>): ConnectionFilter {

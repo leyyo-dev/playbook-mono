@@ -51,6 +51,7 @@
   "leyyo.playbook.hook.HookStoreConfig.driver": "2.0.0",
   "leyyo.playbook.hook.HookStoreConfig.memoryReason": "2.0.0",
   "leyyo.playbook.hook.HookStoreConfig.refreshMs": "2.0.0",
+  "leyyo.playbook.hook.HookStoreConfig.schema": "2.0.0",
   "leyyo.playbook.hook.HookStoreDriver": "2.0.0",
   "leyyo.playbook.hook.HookStoreDriver#memory": "2.0.0",
   "leyyo.playbook.hook.HookStoreDriver#postgres": "2.0.0",

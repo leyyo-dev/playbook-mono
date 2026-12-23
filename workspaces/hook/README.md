@@ -126,7 +126,8 @@ before the start:
 - `postgres`: the system records on the PostgreSQL database of the `SQL_POSTGRES_*` keys
   (`@leyyo/sql-postgres`, `@leyyo/record-postgres`), in the tables `leyyo_playbook_hook_*`. The
   schema step `records.playbook_hook.main` makes them (`leyyo run core.schema`); in development
-  and test the start does.
+  and test the start does. `HOOK_STORE_SCHEMA` names their schema (`public` when unset). The
+  application opens the database at its start and closes it at shutdown.
 
 On a shared store:
 
@@ -142,14 +143,27 @@ On a shared store:
   store before it is changed and before a pod is answered, so a pod that asks any replica gets
   the state of the last change (playbook-t155); the list routes may be `HOOK_STORE_REFRESH_MS`
   behind.
-- **Not yet for several replicas:** the pods, runs and connections are written entry by entry,
-  the last write wins, from a copy that may be `HOOK_STORE_REFRESH_MS` old, and the error counts
-  with their alerts are per replica (`docs/design.md`, 4.3 and 6). One replica on a shared store
-  has none of this.
+- **Replicas share what the services tell.** An event of a scheduler, a connection or a logger
+  declaration changes its entity in the store with an atomic read-modify-write, so the replica
+  that takes it need not have seen the events before it: a beat keeps what the announcement
+  told (playbook-t160), a run lands under the service of its pod and is never set back by a late
+  event (playbook-t161), a close reaches the connection another replica saw open
+  (playbook-t165). The bounds (`REGISTRY_MAX_PODS`, `_RUNS`, `_CONNECTIONS`, `_LOGGER_NAMES`) are
+  counted in the store, not per replica (playbook-t162, playbook-t166), and a prune forgets only
+  what is still aged out there (playbook-t163, playbook-t164). The list routes may be
+  `HOOK_STORE_REFRESH_MS` behind for what another replica took.
+- **Per replica, by decision:** the error counts and their alerts. Each replica counts the
+  errors it took: the list shows the counts of the replica that answers, and an alert of `count`
+  within `withinMs` is sent when one replica alone took that many (`docs/design.md`, 4.4, with
+  the reason). With replicas, set `count` to the share of one.
+- **Nothing is left behind.** A prune of the channel store also removes the items and groups
+  of a relay channel whose head is gone (a replica that died while dropping it; playbook-t167).
 
-A module keeps its own maps as the copy its reads are served from and writes every change through
-to the registry store (`RegistryMirror`); `HookStoreHost` loads the copies at the start and, on a
-shared store, again every `HOOK_STORE_REFRESH_MS`.
+A module keeps its own maps as the copy its reads are served from. What an operator sets is
+written through to the registry store entry by entry; what the events tell is changed in the
+store per entity, and the copy takes what the store then holds (`RegistryMirror`). `HookStoreHost`
+loads the copies at the start and, on a shared store, again every `HOOK_STORE_REFRESH_MS`
+(playbook-t168, on PostgreSQL).
 
 ## Run it
 
@@ -413,40 +427,41 @@ a ready hook (playbook-t142).
 
 ## Environment
 
-| Key                                 | Default         | What it is                                                                                                 |
-| ----------------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------- |
-| `PRJ_CONTEXT_PATH`                  | `playbook-hook` | the prefix of every route                                                                                  |
-| `PRJ_SUB_DOMAIN`                    |                 | the subdomain, when it has one                                                                             |
-| `PRJ_HOST`                          | `0.0.0.0`       | the address it listens on                                                                                  |
-| `PORT` (or `SERVER_PORT`)           | `8040`          | the port it listens on; `.env.example` sets `7250`                                                         |
-| `IS_LOCAL`                          | `false`         | a developer machine: the routes may run open                                                               |
-| `HOOK_TOKENS`                       |                 | bearer tokens (secret)                                                                                     |
-| `HOOK_API_KEYS`                     |                 | API keys (secret)                                                                                          |
-| `HOOK_OPERATOR_TOKENS`              |                 | bearer tokens of the operators, who queue commands (secret)                                                |
-| `HOOK_OPERATOR_API_KEYS`            |                 | API keys of the operators (secret)                                                                         |
-| `HUB_SIGNING_KEY`                   |                 | Ed25519 private key (PEM) commands are signed with (secret)                                                |
-| `HUB_<AREA>_SIGNING_KEY`            |                 | the key of one area (`LOGGER`, `ERRORS`, `ERROR_REPORTS`, `CONFIG`), instead of `HUB_SIGNING_KEY` (secret) |
-| `HUB_REPORT_KEY`                    |                 | HMAC key what services send up is checked with (secret)                                                    |
-| `HOOK_RETENTION`                    | `1000`          | items kept per channel                                                                                     |
-| `HOOK_MAX_POLL_ITEMS`               | `100`           | items given per poll                                                                                       |
-| `HOOK_MAX_RELAY_CHANNELS`           | `100`           | channels kept that no module handles                                                                       |
-| `HOOK_MAX_GROUPS`                   | `1000`          | shared-poll groups kept per channel                                                                        |
-| `HOOK_GROUP_IDLE_MS`                | `3600000`       | a group not polled this long is dropped                                                                    |
-| `REGISTRY_DRAINED_POD_TTL_MS`       | `600000`        | a drained pod is forgotten after this                                                                      |
-| `REGISTRY_SILENT_POD_TTL_MS`        | `900000`        | a pod not heard of this long is forgotten                                                                  |
-| `REGISTRY_MAX_PODS`                 | `10000`         | scheduler pods kept over every service                                                                     |
-| `REGISTRY_MAX_RUNS`                 | `1000`          | scheduler runs kept                                                                                        |
-| `REGISTRY_CLOSED_CONNECTION_TTL_MS` | `3600000`       | a closed connection is forgotten after this                                                                |
-| `REGISTRY_MAX_CONNECTIONS`          | `10000`         | connections kept                                                                                           |
-| `REGISTRY_MAX_ERROR_COUNTS`         | `10000`         | error counts kept, per service and name                                                                    |
-| `REGISTRY_MAX_RULES`                | `1000`          | error rules and logger levels kept, each                                                                   |
-| `REGISTRY_MAX_LOGGER_NAMES`         | `10000`         | declared logger names kept over every service                                                              |
-| `REGISTRY_PRUNE_INTERVAL_MS`        | `60000`         | how often the pruner runs                                                                                  |
-| `HOOK_STORE_DRIVER`                 | `memory`        | where the state is kept: `memory`, or `postgres` (the system records; reads `SQL_POSTGRES_*`)              |
-| `HOOK_STORE_MEMORY_REASON`          | unset           | why memory is enough outside a developer machine, `development` and `test`; the start fails without it     |
-| `HOOK_STORE_REFRESH_MS`             | `2000`          | how often a replica reads its modules again from a shared store                                            |
-| `HOOK_BROKER_DRIVER`                | `none`          | `none`, `nats`, `rabbitmq` or `kafka`                                                                      |
-| `HOOK_BROKER_GROUP`                 | `playbook-hook` | the first part of the server's consumer groups                                                             |
+| Key                                 | Default         | What it is                                                                                                  |
+| ----------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------- |
+| `PRJ_CONTEXT_PATH`                  | `playbook-hook` | the prefix of every route                                                                                   |
+| `PRJ_SUB_DOMAIN`                    |                 | the subdomain, when it has one                                                                              |
+| `PRJ_HOST`                          | `0.0.0.0`       | the address it listens on                                                                                   |
+| `PORT` (or `SERVER_PORT`)           | `8040`          | the port it listens on; `.env.example` sets `7250`                                                          |
+| `IS_LOCAL`                          | `false`         | a developer machine: the routes may run open                                                                |
+| `HOOK_TOKENS`                       |                 | bearer tokens (secret)                                                                                      |
+| `HOOK_API_KEYS`                     |                 | API keys (secret)                                                                                           |
+| `HOOK_OPERATOR_TOKENS`              |                 | bearer tokens of the operators, who queue commands (secret)                                                 |
+| `HOOK_OPERATOR_API_KEYS`            |                 | API keys of the operators (secret)                                                                          |
+| `HUB_SIGNING_KEY`                   |                 | Ed25519 private key (PEM) commands are signed with (secret)                                                 |
+| `HUB_<AREA>_SIGNING_KEY`            |                 | the key of one area (`LOGGER`, `ERRORS`, `ERROR_REPORTS`, `CONFIG`), instead of `HUB_SIGNING_KEY` (secret)  |
+| `HUB_REPORT_KEY`                    |                 | HMAC key what services send up is checked with (secret)                                                     |
+| `HOOK_RETENTION`                    | `1000`          | items kept per channel                                                                                      |
+| `HOOK_MAX_POLL_ITEMS`               | `100`           | items given per poll                                                                                        |
+| `HOOK_MAX_RELAY_CHANNELS`           | `100`           | channels kept that no module handles                                                                        |
+| `HOOK_MAX_GROUPS`                   | `1000`          | shared-poll groups kept per channel                                                                         |
+| `HOOK_GROUP_IDLE_MS`                | `3600000`       | a group not polled this long is dropped                                                                     |
+| `REGISTRY_DRAINED_POD_TTL_MS`       | `600000`        | a drained pod is forgotten after this                                                                       |
+| `REGISTRY_SILENT_POD_TTL_MS`        | `900000`        | a pod not heard of this long is forgotten                                                                   |
+| `REGISTRY_MAX_PODS`                 | `10000`         | scheduler pods kept over every service                                                                      |
+| `REGISTRY_MAX_RUNS`                 | `1000`          | scheduler runs kept                                                                                         |
+| `REGISTRY_CLOSED_CONNECTION_TTL_MS` | `3600000`       | a closed connection is forgotten after this                                                                 |
+| `REGISTRY_MAX_CONNECTIONS`          | `10000`         | connections kept                                                                                            |
+| `REGISTRY_MAX_ERROR_COUNTS`         | `10000`         | error counts kept, per service and name                                                                     |
+| `REGISTRY_MAX_RULES`                | `1000`          | error rules and logger levels kept, each                                                                    |
+| `REGISTRY_MAX_LOGGER_NAMES`         | `10000`         | declared logger names kept over every service                                                               |
+| `REGISTRY_PRUNE_INTERVAL_MS`        | `60000`         | how often the pruner runs                                                                                   |
+| `HOOK_STORE_DRIVER`                 | `memory`        | where the state is kept: `memory`, or `postgres` (the system records; reads `SQL_POSTGRES_*`)               |
+| `HOOK_STORE_MEMORY_REASON`          | unset           | why memory is enough outside a developer machine, `development` and `test`; the start fails without it      |
+| `HOOK_STORE_REFRESH_MS`             | `2000`          | how often a replica reads its modules again from a shared store                                             |
+| `HOOK_STORE_SCHEMA`                 | unset           | the PostgreSQL schema of the tables of `HOOK_STORE_DRIVER=postgres`, made when missing; `public` when unset |
+| `HOOK_BROKER_DRIVER`                | `none`          | `none`, `nats`, `rabbitmq` or `kafka`                                                                       |
+| `HOOK_BROKER_GROUP`                 | `playbook-hook` | the first part of the server's consumer groups                                                              |
 
 Plus the keys of `@leyyo/app-infra` (`INFRA_*`), of `@leyyo/app-otel` (`OTEL_*`), of the log (`LOG_*`) and of `CommonConfig`
 (`NODE_ENV`, ...); `leyyo config -w hook` lists them all.
