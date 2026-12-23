@@ -323,7 +323,8 @@ writes what it changes through to the registry store and builds its copy from it
 **What it brings.** After a restart the pods get the same maintenances, levels and rules, the
 versions of new commands go on above the old ones, the queued commands are still on their
 channels, and the panel still lists the pods, runs and connections. Memory stays the default on a
-developer machine; anywhere else it must be chosen with a reason (`HOOK_STORE_MEMORY_REASON`), so
+developer machine (`development`, `test`); anywhere else it must be chosen with a reason
+(`HOOK_STORE_MEMORY_REASON`, or `memory: { reason }` of `hookStores.attachMemory`), so
 nobody runs a server in production that forgets its maintenances without having decided so.
 
 **Why it is shaped this way.** The modules answer hot reads (the rule of every raised error) from

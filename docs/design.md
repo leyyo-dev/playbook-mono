@@ -49,9 +49,23 @@ replicas of a real server share.
   application, not a library with several stores) (Claude).
 - **Memory**: `hookStores.attachMemory()`, or made at the first use when nothing is attached, so
   one process and the tests need no setup. `HookAppSetup` attaches it for `HOOK_STORE_DRIVER=memory`
-  (the default): freely on a developer machine (`IS_LOCAL=true`) and in `development` and `test`,
-  elsewhere only with `HOOK_STORE_MEMORY_REASON` (logged as a warning at the start), else the
-  start fails with `leyyo.playbook.hook.store.memory-refused`.
+  (the default). A memory pair is checked by `hookStores` itself, once, however it was attached
+  (by `HookAppSetup`, by the application before the start, by a first use): free in `development`
+  and `test` (the developer warning `leyyo.playbook.hook.store.memory`), elsewhere only with a
+  reason, the first that is not blank of the option
+  (`hookStores.attachMemory({ memory: { reason } })`) and the variable
+  (`HOOK_STORE_MEMORY_REASON`), warned once with it
+  (`leyyo.playbook.hook.store.memory.exception`); without one it is
+  `leyyo.playbook.hook.store.memory-refused` and nothing is attached. The check runs when the
+  pair is attached with the config loaded, else at `HookAppSetup` (bootstrap), at the open (ready)
+  or at the first use after the load, so a process that never starts is covered too
+  (playbook-t156, playbook-t177, playbook-t178, playbook-t179).
+  - 2026-12-23 (Claude, by the org's rule on setups that are not preferred): the check moved from
+    `HookAppSetup` into `hookStores`, because a pair the application attached itself skipped it;
+    the reason got its option form; the line became a developer warning as the sibling packages
+    name theirs. `IS_LOCAL=true` no longer lifts the check: the design gave no reason for it, the
+    siblings relax on `development` and `test` only, and a developer machine runs in
+    `development` (`.env.example`). `IS_LOCAL` still decides whether the routes may run open.
 - **Records**: `HookStoreRecords.create().configure({ store: 'main' }).attach()`; the stores ask
   `@leyyo/record` for the record store when they open, so its packages load only when used.
   `HookAppSetup` does it for `HOOK_STORE_DRIVER=postgres` (`SqlPostgres` with the `SQL_POSTGRES_*`

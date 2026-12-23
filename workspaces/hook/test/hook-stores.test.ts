@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, provider } from '@leyyo/core';
+import { config, developerWarnings, provider } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { MemoryRecordStore } from '@leyyo/record/testing';
 import {
@@ -88,6 +88,14 @@ async function restart(): Promise<void> {
   }
 }
 
+/** The keys of a production start; made anew for each load, which takes the secrets out. */
+const PRODUCTION = (): Record<string, string> => ({
+  NODE_ENV: 'production',
+  DEPLOY_ENV: 'production',
+  HOOK_TOKENS: 'service-1',
+  HOOK_OPERATOR_TOKENS: 'operator-1',
+});
+
 const numbers = (items: readonly unknown[]): number[] => items.map((i) => (i as { n: number }).n);
 
 beforeEach(() => {
@@ -107,6 +115,8 @@ afterEach(() => {
   hookChannels.$testReset();
   provider.$testClear('http-server');
   config.$testReset();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe('the channels on a record store', () => {
@@ -474,5 +484,114 @@ describe('the server on a shared store', () => {
     await new HookAppSetup().attach();
     assert.equal(hookStores.channels.name, 'memory');
     assert.equal(hookStores.registry.isShared, false);
+  });
+
+  test('[playbook-t177] the reason is also an option of attachMemory: the first that is not blank of the option and the variable, logged once', async () => {
+    const warn = vi.spyOn(developerWarnings, 'warn');
+    config.$testReset();
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    // The application's own attach, before the config is loaded: nothing is decided yet.
+    hookStores.attachMemory({ memory: { reason: 'a preview deploy' } });
+    assert.equal(warn.mock.calls.length, 0);
+    config.load({ sources: [testTool.source(PRODUCTION())] });
+    await new HookAppSetup().attach();
+    await hookStores.open();
+    assert.equal(hookStores.channels.name, 'memory');
+    testMatch.same(
+      warn.mock.calls.map((c) => [c[0], c[2]?.['reason'], c[2]?.['environment']]),
+      [['leyyo.playbook.hook.store.memory.exception', 'a preview deploy', 'production']],
+    );
+
+    // An empty option never hides the variable.
+    warn.mockClear();
+    hookChannels.$testReset();
+    provider.$testClear('http-server');
+    config.$testReset();
+    config.load({
+      sources: [testTool.source({ ...PRODUCTION(), HOOK_STORE_MEMORY_REASON: 'one pod, a demo' })],
+    });
+    hookStores.attachMemory({ memory: { reason: '  ' } });
+    testMatch.same(
+      warn.mock.calls.map((c) => [c[0], c[2]?.['reason']]),
+      [['leyyo.playbook.hook.store.memory.exception', 'one pod, a demo']],
+    );
+  });
+
+  test('[playbook-t178] memory stores the application attached itself before the start are checked too: refused without a reason, logged once with one', async () => {
+    const warn = vi.spyOn(developerWarnings, 'warn');
+    config.$testReset();
+    vi.stubEnv('DEPLOY_ENV', 'production');
+    hookStores.attachMemory();
+    config.load({ sources: [testTool.source(PRODUCTION())] });
+    await assert.rejects(new HookAppSetup().attach(), (e: unknown) => {
+      testMatch.error({
+        code: 'leyyo.playbook.hook.store.memory-refused',
+        params: { environment: 'production' },
+      })(e);
+      // The fix leads with the one line that states a reason, and names the option too.
+      assert.match(JSON.stringify(e), /state why; one line is enough:\\nHOOK_STORE_MEMORY_REASON=/);
+      assert.match(JSON.stringify(e), /attachMemory\(\{ memory: \{ reason:/);
+      return true;
+    });
+    // Without the application setup the open (the ready stage) and a first use refuse it as well.
+    assert.throws(
+      () => hookStores.open(),
+      testMatch.error({ code: 'leyyo.playbook.hook.store.memory-refused' }),
+    );
+    assert.throws(
+      () => hookStores.registry,
+      testMatch.error({ code: 'leyyo.playbook.hook.store.memory-refused' }),
+    );
+    assert.equal(warn.mock.calls.length, 0);
+
+    provider.$testClear('http-server');
+    config.$testReset();
+    config.load({
+      sources: [testTool.source({ ...PRODUCTION(), HOOK_STORE_MEMORY_REASON: 'one pod' })],
+    });
+    await new HookAppSetup().attach();
+    await hookStores.open();
+    assert.equal(hookStores.registry.isShared, false);
+    testMatch.same(
+      warn.mock.calls.map((c) => [c[0], c[2]?.['reason']]),
+      [['leyyo.playbook.hook.store.memory.exception', 'one pod']],
+    );
+  });
+
+  test('[playbook-t179] only development and test need no reason: a developer machine in production states one, and a first use with no start is refused', async () => {
+    const warn = vi.spyOn(developerWarnings, 'warn');
+    for (const environment of ['development', 'test']) {
+      hookChannels.$testReset();
+      provider.$testClear('http-server');
+      config.$testReset();
+      config.load({
+        sources: [
+          testTool.source({ ...PRODUCTION(), NODE_ENV: environment, DEPLOY_ENV: environment }),
+        ],
+      });
+      warn.mockClear();
+      await new HookAppSetup().attach();
+      assert.equal(hookStores.channels.name, 'memory');
+      testMatch.same(
+        warn.mock.calls.map((c) => c[0]),
+        ['leyyo.playbook.hook.store.memory'],
+      );
+    }
+    // IS_LOCAL lifts nothing here: the reason is asked for wherever the environment is another.
+    hookChannels.$testReset();
+    provider.$testClear('http-server');
+    config.$testReset();
+    config.load({ sources: [testTool.source({ ...PRODUCTION(), IS_LOCAL: 'true' })] });
+    await assert.rejects(
+      new HookAppSetup().attach(),
+      testMatch.error({ code: 'leyyo.playbook.hook.store.memory-refused' }),
+    );
+    assert.equal(hookStores.isAttached, false);
+    // A process that never starts: the pair a first use would make is refused there.
+    assert.throws(
+      () => hookStores.channels,
+      testMatch.error({ code: 'leyyo.playbook.hook.store.memory-refused' }),
+    );
+    assert.equal(hookStores.isAttached, false);
   });
 });

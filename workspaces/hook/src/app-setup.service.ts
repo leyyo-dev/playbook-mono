@@ -1,12 +1,4 @@
-import {
-  CommonConfig,
-  config,
-  deployment,
-  DeveloperError,
-  Injectable,
-  logger,
-  OnBootstrap,
-} from '@leyyo/core';
+import { config, Injectable, logger, OnBootstrap } from '@leyyo/core';
 // The hosts of the SQL connections and the record stores join the lifecycle when their packages
 // are imported before the start; the drivers below are loaded inside a hook, which is too late
 // for a host. With them the database and the store attached here are opened, checked and closed
@@ -37,7 +29,7 @@ export class HookAppSetup {
    * Attaches the HTTP server, the stores and the broker.
    * @throws {DeveloperError} `leyyo.playbook.hook.no-credentials` without `HOOK_TOKENS` and
    * `HOOK_API_KEYS` outside a developer machine; `leyyo.playbook.hook.store.memory-refused` for
-   * memory stores outside a developer machine, `development` and `test` without a reason.
+   * memory stores outside `development` and `test` without a reason.
    */
   @OnBootstrap()
   async attach(): Promise<void> {
@@ -70,14 +62,17 @@ export class HookAppSetup {
 
   /**
    * Attaches the stores of `HOOK_STORE_DRIVER`, unless the application attached its own before
-   * the start. Memory keeps everything in this process: fine on a developer machine and in
-   * `development` and `test`, elsewhere only with a stated reason (`HOOK_STORE_MEMORY_REASON`).
+   * the start. Memory keeps everything in this process: fine in `development` and `test`,
+   * elsewhere only with a stated reason (`HOOK_STORE_MEMORY_REASON`, or the option of
+   * `hookStores.attachMemory`); `hookStores` checks it, also for a pair the application attached.
    */
   private async _attachStores(): Promise<void> {
     if (hookStores.isAttached) {
+      // The application's own pair: a memory one made before the config was loaded is checked now.
+      hookStores.checkMemory();
       return;
     }
-    const { driver, memoryReason, schema } = config.get(HookStoreConfig);
+    const { driver, schema } = config.get(HookStoreConfig);
     if (driver === 'postgres') {
       const { SqlPostgres, SQL_POSTGRES_CONFIG } = await import('@leyyo/sql-postgres');
       const { PostgresRecordStore } = await import('@leyyo/record-postgres');
@@ -92,24 +87,8 @@ export class HookAppSetup {
       log.info('hook stores attached', { driver });
       return;
     }
-    const environment = deployment.environment;
-    const isRelaxed =
-      config.get(CommonConfig).isLocal || environment === 'development' || environment === 'test';
-    const reason = memoryReason?.trim() ?? '';
-    if (!isRelaxed && reason === '') {
-      throw new DeveloperError(
-        'leyyo.playbook.hook.store.memory-refused',
-        `The hook server would keep its state in memory in ${environment}`,
-        {
-          environment,
-          hint: 'Memory stores lose every channel item, cursor, rule, level and maintenance when the pod dies, and a second replica sees none of them; outside a developer machine, development and test that needs a stated reason.',
-          fix: "For one pod whose state may be lost, state why; one line is enough:\nHOOK_STORE_MEMORY_REASON='one pod, a demo'\nWith several replicas or state to keep, use a shared store: HOOK_STORE_DRIVER=postgres with the SQL_POSTGRES_* keys.",
-        },
-      );
-    }
+    // Checked by the registry as it attaches: refused without a reason outside development and
+    // test, logged once with one.
     hookStores.attachMemory();
-    if (!isRelaxed) {
-      log.warn('the hook server keeps its state in memory', { environment, reason });
-    }
   }
 }

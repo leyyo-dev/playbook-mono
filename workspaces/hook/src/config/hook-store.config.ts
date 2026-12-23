@@ -14,7 +14,8 @@ export class HookStoreConfig {
   driver: HookStoreDriver = 'memory';
   /**
    * `HOOK_STORE_MEMORY_REASON`: why memory is fine outside `development` and `test` (one pod, a
-   * demo); without it the start fails there with `leyyo.playbook.hook.store.memory-refused`.
+   * demo); without it, and without the option of `hookStores.attachMemory`, the start fails there
+   * with `leyyo.playbook.hook.store.memory-refused`.
    */
   @Field('leyyo.core.PlainText | undefined')
   memoryReason: string | undefined;

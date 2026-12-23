@@ -17,7 +17,7 @@ export { HooksController } from './hooks/hooks.controller.ts';
 export { HookStoreHost } from './hook-store-host.service.ts';
 export type { HookChannelStore } from './store/hook-channel-store.ts';
 export type { HookRegistryEntry, HookRegistryStore } from './store/hook-registry-store.ts';
-export { hookStores } from './store/hook-stores.ts';
+export { hookStores, type HookStoreAttachOptions } from './store/hook-stores.ts';
 export { LoggerController } from './logger/logger.controller.ts';
 export { MaintenanceController } from './maintenance/maintenance.controller.ts';
 export { RegistryPruner } from './registry-pruner.service.ts';
