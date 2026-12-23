@@ -57,10 +57,17 @@ replicas of a real server share.
   `HookAppSetup` does it for `HOOK_STORE_DRIVER=postgres` (`SqlPostgres` with the `SQL_POSTGRES_*`
   keys, `PostgresRecordStore`, then the setup). An application that wants another database
   attaches its record store and `HookStoreRecords` before the start; `HookAppSetup` then leaves
-  the stores alone. `HookAppSetup` opens the database and the record store it attached itself
-  and closes them at shutdown (2026-12-23, found by playbook-t168: the hosts of `@leyyo/sql` and
-  `@leyyo/record` open what is attached before the start, and these are attached during it, from
-  the config; the start with `postgres` failed with `StoreUnavailableError` until then).
+  the stores alone. The hosts of `@leyyo/sql` and `@leyyo/record` open the database and the
+  record store `HookAppSetup` attaches, fail the start when the server cannot be reached and
+  close each once at shutdown (record-39, 2026-12-23; since core 2.0.269 a host takes in what is
+  attached after its bootstrap hook). `app-setup.service.ts` imports `@leyyo/sql` and
+  `@leyyo/record` statically for it: a host joins the lifecycle only when its package is loaded
+  before the start, and the drivers are loaded inside the hook. The connect and the shutdown
+  hook `HookAppSetup` had of its own (added the same day for playbook-t168, when the hosts
+  opened only what was attached before the start) are gone. The order holds without them:
+  `RecordStoreHost` opens the store as it is attached, on the database its first statement
+  opens, and `HookStoreHost` (ready) waits for that open (playbook-t171, playbook-t172; run on
+  PostgreSQL 16 with playbook-t168) (Claude).
   `HOOK_STORE_SCHEMA` names the PostgreSQL schema of the tables (`public` when unset) (Claude). Only PostgreSQL has a config value: one driver shows the way, and every further
   one is a dependency of the example (Claude).
 - **Collections** (namespace `playbook_hook`, tables `leyyo_playbook_hook_*`): `channels`,

@@ -127,7 +127,8 @@ before the start:
   (`@leyyo/sql-postgres`, `@leyyo/record-postgres`), in the tables `leyyo_playbook_hook_*`. The
   schema step `records.playbook_hook.main` makes them (`leyyo run core.schema`); in development
   and test the start does. `HOOK_STORE_SCHEMA` names their schema (`public` when unset). The
-  application opens the database at its start and closes it at shutdown.
+  hosts of `@leyyo/sql` and `@leyyo/record` open the database and the store at the start (a
+  server that cannot be reached fails it) and close them at shutdown.
 
 On a shared store:
 
