@@ -56,7 +56,8 @@ describe('the command channels of the errors, logger and maintenance modules', (
     const operator = server.client({ token: 'operator-1' });
     await operator.put('/registry/errors/rules', { name: 'velo.orders.*' });
     await operator.put('/registry/logger/levels', { key: 'velo.orders.*', level: 'debug' });
-    assert.equal(hookChannels.channels['errors.watch-changed'], 1);
-    assert.equal(hookChannels.channels['logger.levels-changed'], 1);
+    const channels = await hookChannels.channels();
+    assert.equal(channels['errors.watch-changed'], 1);
+    assert.equal(channels['logger.levels-changed'], 1);
   });
 });

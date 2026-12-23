@@ -46,7 +46,7 @@ export class HooksController {
   @Get('/:channel')
   @RawInput()
   @RawOutput()
-  poll(request: HttpRequest): HookPollResponse {
+  poll(request: HttpRequest): Promise<HookPollResponse> {
     const q = request.query;
     return hookChannels.poll(channelOf(request), {
       after: textOf(q['after']),

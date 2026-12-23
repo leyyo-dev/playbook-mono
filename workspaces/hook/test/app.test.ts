@@ -54,7 +54,7 @@ afterAll(async () => {
 });
 
 describe('the application', () => {
-  test('[playbook-t23] runs its lifecycle without starting a scheduler', () => {
+  test('[playbook-t23] runs its lifecycle without starting a scheduler', async () => {
     assert.equal(lifecycle.state, 'running');
     assert.equal(scheduler.isConfigured, false);
     assert.ok(
@@ -62,7 +62,7 @@ describe('the application', () => {
     );
     assert.equal(start.mock.calls.length, 0);
     testMatch.same(
-      Object.keys(hookChannels.channels).filter((c) => c.startsWith('scheduler.')),
+      Object.keys(await hookChannels.channels()).filter((c) => c.startsWith('scheduler.')),
       [],
     );
   });

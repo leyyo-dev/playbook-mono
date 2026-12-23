@@ -26,6 +26,11 @@ registers on it. Config goes through `@Config` sections in `src/config/` (the le
 with every key in the workspace's `.env.example`; local ports come from the free range of the
 Docker catalog.
 
+State that must outlive the process goes through a store contract attached by the application
+(`docs/design.md`; `hookStores` of the hook server): a memory implementation for one process and
+the tests, one on the system records of `@leyyo/record` for replicas. A module never opens a
+database of its own.
+
 ## Tests
 
 - Vitest; tests live in each workspace's `test/` folder as `*.test.ts`, named by their id

@@ -165,7 +165,7 @@ describe('the channels are bounded', () => {
     for (let n = 50; n < 60; n++) {
       await hookChannels.take(`spam.event-${String(n)}`, { n }, SENDER);
     }
-    const channels = Object.keys(hookChannels.channels);
+    const channels = Object.keys(await hookChannels.channels());
     assert.equal(channels.filter((c) => c.startsWith('spam.')).length, 5);
     assert.ok(channels.includes('scheduler.beat'));
     assert.equal(hookChannels.dropped.channels, 55);
@@ -173,15 +173,15 @@ describe('the channels are bounded', () => {
 
   test('[playbook-t93] polls of unknown channels and new groups keep nothing beyond the bounds', async () => {
     for (let n = 0; n < 50; n++) {
-      hookChannels.poll(`nobody.writes-${String(n)}`, { mode: 'shared', group: 'g' });
-      hookChannels.poll(`nobody.writes-${String(n)}`, { mode: 'broadcast' });
+      await hookChannels.poll(`nobody.writes-${String(n)}`, { mode: 'shared', group: 'g' });
+      await hookChannels.poll(`nobody.writes-${String(n)}`, { mode: 'broadcast' });
     }
-    testMatch.same(hookChannels.channels, {});
+    testMatch.same(await hookChannels.channels(), {});
     await hookChannels.write('demo.do-it', { n: 1 });
     for (let n = 0; n < 50; n++) {
-      hookChannels.poll('demo.do-it', { mode: 'shared', group: `group-${String(n)}` });
+      await hookChannels.poll('demo.do-it', { mode: 'shared', group: `group-${String(n)}` });
     }
-    assert.equal(hookChannels.groupCount('demo.do-it'), 5);
+    assert.equal(await hookChannels.groupCount('demo.do-it'), 5);
   });
 });
 

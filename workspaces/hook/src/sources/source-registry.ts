@@ -1,6 +1,8 @@
 import { config, logger, type SecretDigest } from '@leyyo/core';
 import { RegistryConfig } from '../config/registry.config.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
+import { hookStores } from '../store/hook-stores.ts';
+import { RegistryMirror } from '../store/registry-mirror.ts';
 
 /**
  * The data-source areas whose connections report `{area}.opened` and `{area}.closed`
@@ -147,6 +149,21 @@ class SourceRegistry {
   private readonly _connections = new Map<string, KeptConnection>();
   private _isRegistered = false;
   private _dropped: SourcesDropped = { closed: 0, capped: 0 };
+  /** The connections are written through to the registry store (the kind `source-connection`). */
+  private readonly _mirror = new RegistryMirror('sources', {
+    'source-connection': {
+      read: (key) => {
+        const kept = this._connections.get(key);
+        return kept === undefined ? undefined : { ...kept };
+      },
+      restore: (entries) => {
+        this._connections.clear();
+        for (const { key, value } of entries) {
+          this._connections.set(key, value as unknown as KeptConnection);
+        }
+      },
+    },
+  });
 
   /** Registers the channels of every data-source area on the plumbing; once. */
   register(): void {
@@ -155,11 +172,14 @@ class SourceRegistry {
     }
     this._isRegistered = true;
     for (const area of SOURCE_AREAS) {
+      // Each event answers once what it changed is in the registry store.
       hookChannels.onEvent(`${area}.opened`, (data, sender) => {
         this.opened(data, sender);
+        return this._mirror.settled();
       });
       hookChannels.onEvent(`${area}.closed`, (data, sender) => {
         this.closed(data, sender);
+        return this._mirror.settled();
       });
     }
     hookChannels.onRequest('sources.connections', (data) =>
@@ -271,6 +291,7 @@ class SourceRegistry {
     for (const [key, kept] of this._connections) {
       if (kept.closedSeenAt !== undefined && now - kept.closedSeenAt >= ttl) {
         this._connections.delete(key);
+        this._mirror.touch('source-connection', key);
         closed += 1;
       }
     }
@@ -280,13 +301,33 @@ class SourceRegistry {
     }
   }
 
+  /** Builds the connections again from the registry store; the application does at its start. */
+  load(): Promise<void> {
+    return this._mirror.load();
+  }
+
+  /** `load` when replicas share the store: what the others took since this one last read it. */
+  sync(): Promise<void> {
+    return this._mirror.sync();
+  }
+
+  /** Resolves when everything changed so far (also by a prune) is in the registry store. */
+  settled(): Promise<void> {
+    return this._mirror.settled();
+  }
+
   /** What was forgotten since the start. */
   get dropped(): SourcesDropped {
     return this._dropped;
   }
 
-  /** Forgets every connection and the counts. Only for tests. */
+  /**
+   * Forgets every connection and the counts: this copy, and the store's entries when they are
+   * kept in memory (an attached store keeps them, as a restart does). Only for tests.
+   */
   $testReset(): void {
+    this._mirror.$testReset();
+    hookStores.$testResetRegistry();
     this._connections.clear();
     this._dropped = { closed: 0, capped: 0 };
   }
@@ -298,6 +339,7 @@ class SourceRegistry {
   private _keep(key: string, view: SourceConnection, closedSeenAt?: number): void {
     this._connections.delete(key);
     this._connections.set(key, { view, ...(closedSeenAt === undefined ? {} : { closedSeenAt }) });
+    this._mirror.touch('source-connection', key);
     const max = Math.max(1, config.get(RegistryConfig).maxConnections);
     let excess = this._connections.size - max;
     if (excess <= 0) {
@@ -314,6 +356,7 @@ class SourceRegistry {
         break;
       }
       this._connections.delete(name);
+      this._mirror.touch('source-connection', name);
       open += kept.view.isOpen ? 1 : 0;
       excess -= 1;
     }

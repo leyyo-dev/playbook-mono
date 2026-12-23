@@ -3,6 +3,8 @@ import type { HttpMethod } from '@leyyo/common-http';
 import { RegistryConfig } from '../config/registry.config.ts';
 import { HookLimitReachedError } from '../hooks/errors/hook-limit-reached.error.ts';
 import { hookChannels } from '../hooks/hook-channels.ts';
+import { hookStores } from '../store/hook-stores.ts';
+import { RegistryMirror } from '../store/registry-mirror.ts';
 
 /**
  * The channels of the HTTP maintenance of `@leyyo/server` (`HttpMaintenanceCommand`): the server
@@ -83,13 +85,25 @@ const textOf = (value: unknown): string | undefined =>
 /**
  * The module of the HTTP maintenance: an operator turns routes of every service, of one or of one
  * pod off (`http.maintenance-on`) and on again (`http.maintenance-off`), and a pod that starts
- * takes the ones that still hold (`http.maintenances`). The server keeps them in memory; one whose
- * `until` passed is dropped when they are read, as the pods drop it on their own.
+ * takes the ones that still hold (`http.maintenances`). The server keeps them in the registry
+ * store (the kind `maintenance`, by id; the ids come from the counter `maintenance-id`), so they
+ * outlive a restart and every replica answers with the same ones; one whose `until` passed is
+ * dropped when they are read, as the pods drop it on their own.
  */
 class MaintenanceRegistry {
   private _isRegistered = false;
   private _maintenances: Maintenance[] = [];
-  private _next = 0;
+  private readonly _mirror = new RegistryMirror('maintenance', {
+    maintenance: {
+      read: (key) => {
+        const kept = this._maintenances.find((m) => m.id === key);
+        return kept === undefined ? undefined : { ...kept };
+      },
+      restore: (entries) => {
+        this._maintenances = entries.map((e) => e.value as unknown as Maintenance);
+      },
+    },
+  });
 
   /** Plugs the module into the plumbing: the request of the pods, the reserved channels; once. */
   register(): void {
@@ -97,12 +111,14 @@ class MaintenanceRegistry {
       return;
     }
     this._isRegistered = true;
-    hookChannels.onRequest(MAINTENANCE_CHANNELS.commands, (data) =>
-      this.commandsOf(
+    hookChannels.onRequest(MAINTENANCE_CHANNELS.commands, async (data) => {
+      // Another replica may have set or lifted one since this one last read the store.
+      await this._mirror.sync();
+      return this.commandsOf(
         isRecord(data) ? textOf(data['service']) : undefined,
         isRecord(data) ? textOf(data['pod']) : undefined,
-      ),
-    );
+      );
+    });
     // Only the server writes them: a service with a hook token never turns off the routes of all.
     hookChannels.reserve(MAINTENANCE_CHANNELS.on);
     hookChannels.reserve(MAINTENANCE_CHANNELS.off);
@@ -111,10 +127,22 @@ class MaintenanceRegistry {
   /** The maintenances that hold, the oldest first. */
   list(): readonly Maintenance[] {
     const now = Date.now();
-    this._maintenances = this._maintenances.filter(
-      (m) => m.until === undefined || Date.parse(m.until) > now,
-    );
+    const holds = (m: Maintenance): boolean => m.until === undefined || Date.parse(m.until) > now;
+    for (const past of this._maintenances.filter((m) => !holds(m))) {
+      this._mirror.touch('maintenance', past.id);
+    }
+    this._maintenances = this._maintenances.filter(holds);
     return this._maintenances;
+  }
+
+  /** Builds the list again from the registry store; the application does at its start. */
+  load(): Promise<void> {
+    return this._mirror.load();
+  }
+
+  /** `load` when replicas share the store. */
+  sync(): Promise<void> {
+    return this._mirror.sync();
   }
 
   /** The answer of `http.maintenances` for a pod: the commands that hold for its service. */
@@ -147,19 +175,24 @@ class MaintenanceRegistry {
     if (input.page !== undefined && input.page.length > MAX_PAGE_LENGTH) {
       throw new BadRequestError({ field: 'page', length: input.page.length });
     }
+    await this._mirror.sync();
     const max = Math.max(1, config.get(RegistryConfig).maxRules);
     if (this.list().length >= max) {
       throw new HookLimitReachedError('maintenances', max);
     }
-    this._next += 1;
+    // From the store's counter: two replicas never give one id.
+    const next = await this._mirror.advance('maintenance-id');
     const { until, ...rest } = input;
     const maintenance: Maintenance = {
       ...rest,
       ...(until === undefined ? {} : { until: new Date(until).toISOString() }),
-      id: `m${String(this._next)}`,
+      id: `m${String(next)}`,
       setAt: new Date().toISOString(),
     };
     this._maintenances.push(maintenance);
+    this._mirror.touch('maintenance', maintenance.id);
+    // In the store before the command goes out: a pod that asks right after it gets it.
+    await this._mirror.settled();
     const { page, ...shown } = maintenance;
     log.warn('routes turned off for maintenance', {
       ...shown,
@@ -175,6 +208,7 @@ class MaintenanceRegistry {
    * @throws {NotFoundError} for an id it does not keep.
    */
   async remove(id: string, reason?: string): Promise<MaintenanceChange> {
+    await this._mirror.sync();
     const maintenance = this.list().find((m) => m.id === id);
     if (maintenance === undefined) {
       throw new NotFoundError({ entity: 'maintenance', id });
@@ -183,7 +217,11 @@ class MaintenanceRegistry {
       m.service === maintenance.service &&
       m.pod === maintenance.pod &&
       ROUTE_FIELDS.every((f) => maintenance[f] === undefined || maintenance[f] === m[f]);
+    for (const lifted of this._maintenances.filter(covers)) {
+      this._mirror.touch('maintenance', lifted.id);
+    }
     this._maintenances = this._maintenances.filter((m) => !covers(m));
+    await this._mirror.settled();
     log.warn('routes on again after maintenance', {
       id,
       ...(reason === undefined ? {} : { reason }),
@@ -200,10 +238,14 @@ class MaintenanceRegistry {
     return { maintenance, command };
   }
 
-  /** Forgets every maintenance. Only for tests. */
+  /**
+   * Forgets every maintenance: this copy, and the store's entries when they are kept in memory
+   * (an attached store keeps them, as a restart does). Only for tests.
+   */
   $testReset(): void {
     this._maintenances = [];
-    this._next = 0;
+    this._mirror.$testReset();
+    hookStores.$testResetRegistry();
   }
 
   /** The command of a maintenance, as the pods take it: its fields without the id and the time. */

@@ -82,5 +82,5 @@ export async function startServer(
 }
 
 /** Waits until a check holds, or fails after a second. */
-export const until = (check: () => boolean): Promise<boolean> =>
+export const until = (check: () => boolean | Promise<boolean>): Promise<boolean> =>
   vi.waitUntil(check, { timeout: 1_000, interval: 10 });

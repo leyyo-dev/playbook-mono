@@ -12,6 +12,10 @@
     "rabbitmq": "RabbitMQ",
     "kafka": "Apache Kafka"
   },
+  "leyyo.playbook.hook.HookStoreDriver": {
+    "memory": "Memory (one process)",
+    "postgres": "PostgreSQL (system records)"
+  },
   "leyyo.playbook.hook.error": {
     "HookChannelInvalidError": "{{channel}} is not a hook channel ({area}.{event} in kebab-case)",
     "HookChannelReservedError": "only the hook server writes {{channel}}",

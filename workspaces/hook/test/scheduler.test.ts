@@ -165,8 +165,8 @@ describe('the scheduler module', () => {
 });
 
 /** What was written to a channel, oldest first: a broadcast poll of the server's own log. */
-const written = <T>(channel: string): T[] =>
-  hookChannels.poll(channel, { mode: 'broadcast' }).items as T[];
+const written = async <T>(channel: string): Promise<T[]> =>
+  (await hookChannels.poll(channel, { mode: 'broadcast' })).items as T[];
 
 // One process, one service: the scheduler of this test file is the service of the process
 // (`systemInfo.serviceName`, B); `orders` (A) is another service. A command for A is queued with
@@ -197,10 +197,13 @@ describe('commands name their target service', () => {
     const other = await server.client().post<QueuedCommand>(path, { service: 'orders', by: 'a' });
     testMatch.like(other.body, { channel: 'scheduler.trigger-job', service: 'orders' });
     await server.client().post(path, { service: own, by: 'b' });
-    testMatch.like(written<TriggerJobCommand>(SCHEDULER_COMMAND_CHANNELS.triggerJob).slice(-2), [
-      { job: 'InvoiceScheduler', service: 'orders', by: 'a' },
-      { job: 'InvoiceScheduler', service: own, by: 'b' },
-    ]);
+    testMatch.like(
+      (await written<TriggerJobCommand>(SCHEDULER_COMMAND_CHANNELS.triggerJob)).slice(-2),
+      [
+        { job: 'InvoiceScheduler', service: 'orders', by: 'a' },
+        { job: 'InvoiceScheduler', service: own, by: 'b' },
+      ],
+    );
     const triggeredBy = (by: string): number =>
       schedulerRegistry.runs({ job: 'InvoiceScheduler' }).filter((r) => r.triggeredBy === by)
         .length;
@@ -216,16 +219,16 @@ describe('commands name their target service', () => {
     await server.client().post('/registry/scheduler/stop-all', { service: 'orders', reason: 'a' });
     await server.client().post('/registry/scheduler/stop-all', { service: own, reason: 'b' });
     await server.client().post('/registry/scheduler/start-all', { service: own });
-    testMatch.same(written<AllJobsCommand>(SCHEDULER_COMMAND_CHANNELS.stopAll), [
+    testMatch.same(await written<AllJobsCommand>(SCHEDULER_COMMAND_CHANNELS.stopAll), [
       { service: 'orders', reason: 'a' },
       { service: own, reason: 'b' },
     ]);
-    const actions = (): string[] =>
-      written<JobControlChanged>('scheduler.control-changed')
+    const actions = async (): Promise<string[]> =>
+      (await written<JobControlChanged>('scheduler.control-changed'))
         .filter((c) => c.action === 'stopped' || c.action === 'started')
         .map((c) => `${c.action}:${c.control.stopped?.reason ?? ''}`);
-    await until(() => actions().includes('started:'));
-    testMatch.same(actions(), ['stopped:b', 'started:']);
+    await until(async () => (await actions()).includes('started:'));
+    testMatch.same(await actions(), ['stopped:b', 'started:']);
   });
 
   test('[playbook-t104] without a service, the server targets the service it knows has the job or the run; a trigger without one is refused', async () => {

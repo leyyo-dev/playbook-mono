@@ -296,3 +296,74 @@ application runs every reset registered in `testResets`. The override reads like
 same file shows a call with and without the `Api-Key` the check reads.
 
 **playbook-u22**
+
+## The hook server survives a restart (2026-12-23)
+
+**Situation.** An operator turned the checkout routes off for a migration and set `debug` on one
+class of the billing service. The hook server is deployed again an hour later. A billing pod that
+starts after that asks for its levels and its maintenances; a command queued for a pod that polls
+every few seconds was not read yet. With everything in memory the new process answers "nothing",
+the pod opens the routes in the middle of the migration, and the queued command is gone.
+
+**In NestJS.** There is no such server to compare; a team that builds one writes its own tables
+for the queued commands and the settings, and decides per feature what is stored.
+
+**What Leyyo offers.** The server keeps its state in two stores behind contracts, attached by the
+application as every Leyyo area does (leyyo/common-mono `docs/stores.md`): memory for one process
+and for tests, the system records of `@leyyo/record` for anything that must stay.
+
+```ts
+HookStoreRecords.create().configure({ store: 'main' }).attach();
+// or, by config: HOOK_STORE_DRIVER=postgres with the SQL_POSTGRES_* keys
+```
+
+The items of the channels and the cursors of the shared-poll groups are records; each module
+writes what it changes through to the registry store and builds its copy from it at the start.
+
+**What it brings.** After a restart the pods get the same maintenances, levels and rules, the
+versions of new commands go on above the old ones, the queued commands are still on their
+channels, and the panel still lists the pods, runs and connections. Memory stays the default on a
+developer machine; anywhere else it must be chosen with a reason (`HOOK_STORE_MEMORY_REASON`), so
+nobody runs a server in production that forgets its maintenances without having decided so.
+
+**Why it is shaped this way.** The modules answer hot reads (the rule of every raised error) from
+their own maps, so the maps stay and the store is written through and loaded from, instead of
+every read going to the database. The error counts are statistics since the start and are not
+stored.
+
+**playbook-u157** playbook-t144, playbook-t153, playbook-t154, playbook-t156
+
+## Replicas of the hook server hand each command to one pod (2026-12-23)
+
+**Situation.** The hook server runs as two replicas behind a load balancer. Three pods of the
+billing service poll `scheduler.trigger-job` as one group (`mode=shared`): a trigger must run
+once. The polls land on either replica. If each replica kept the group's cursor itself, both would
+hand the same trigger out, and a job would run twice; if they shared it carelessly (read, then
+write), two polls at the same moment would still both get it, or a cursor would jump over an item
+that another replica was just writing.
+
+**In NestJS.** Nothing comparable; a team would reach for a broker's consumer groups, which is
+what the broker transport of the hooks is for. The HTTP transport exists for services without a
+broker, and it needs the same promise.
+
+**What Leyyo offers.** On the records store the replicas share one sequence per channel and one
+cursor per group, with two atomic steps built from what every record store has
+(`insertIfAbsent` and writes by revision):
+
+- an item of number `n` is the record of the key `(channel, n)`; a writer inserts at the first
+  free number, so `n` exists only once `n - 1` does and a read never passes an item that is still
+  to come;
+- a shared poll reads the cursor with its revision and writes the new cursor at that revision
+  before it answers; the replica that loses reads again.
+
+**What it brings.** Each item reaches one poll of the group, whichever replica answers, and none
+is passed over; a relay channel between two services keeps its order across replicas. What the
+operators set is read from the store before a pod is answered, so both replicas answer alike.
+
+**Why it is shaped this way.** A counter record plus item records is the obvious design and is
+wrong: between the counter and the item a reader passes the missing number. Making the item's own
+key the claim removes that moment. The pods, runs and connections of the registries are shared
+entry by entry (the last write wins) and are not yet exact between replicas; the design names
+what is left (`docs/design.md`, 4.3).
+
+**playbook-u158** playbook-t145, playbook-t146, playbook-t150, playbook-t155

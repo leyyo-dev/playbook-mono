@@ -18,6 +18,8 @@ import {
 } from '@leyyo/scheduler';
 import { RegistryConfig } from '../config/registry.config.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
+import { hookStores } from '../store/hook-stores.ts';
+import { RegistryMirror } from '../store/registry-mirror.ts';
 import { SchedulerTargetUnknownError } from './errors/scheduler-target-unknown.error.ts';
 
 /** The scheduler's event channels: `scheduler.{event}` in kebab-case. */
@@ -154,7 +156,8 @@ interface ServiceState {
 /**
  * The module of the scheduler area (`docs/hooks.md`, section 5): the services, their jobs and
  * pods (`scheduler.announced`, `beat`, `control-changed`, `drained`) and their runs (`started`,
- * `progressed`, `finished`), kept in memory, and the commands queued for them on the command
+ * `progressed`, `finished`), written through to the registry store (the kinds
+ * `scheduler-service`, `scheduler-pod` and `scheduler-run`), and the commands queued for them on the command
  * channels (`scheduler.trigger-job`, ...), which the schedulers consume. It registers on the hook
  * plumbing with `register()` and answers the request `scheduler.jobs`.
  */
@@ -171,6 +174,64 @@ class SchedulerRegistry {
     services: 0,
     runs: 0,
   };
+  /** The services first: the pods are put back into them. */
+  private readonly _mirror = new RegistryMirror('scheduler', {
+    'scheduler-service': {
+      read: (key) => {
+        const state = this._services.get(key);
+        return state === undefined
+          ? undefined
+          : { version: state.version, jobs: [...state.jobs.values()] };
+      },
+      restore: (entries) => {
+        this._services.clear();
+        for (const { key, value } of entries) {
+          const kept = value as unknown as { version: string; jobs: SchedulerJob[] };
+          this._services.set(key, {
+            version: kept.version,
+            pods: new Map(),
+            jobs: new Map(kept.jobs.map((j) => [j.job, j])),
+          });
+        }
+      },
+    },
+    'scheduler-pod': {
+      read: (key) => {
+        const seen = this._pods.get(key);
+        return seen === undefined
+          ? undefined
+          : {
+              seen: { ...seen },
+              view: {
+                ...(this._services.get(seen.service)?.pods.get(key) ?? { pod: key, runIds: [] }),
+              },
+            };
+      },
+      restore: (entries) => {
+        this._pods.clear();
+        for (const state of this._services.values()) {
+          state.pods.clear();
+        }
+        for (const { key, value } of entries) {
+          const kept = value as unknown as { seen: PodSeen; view: SchedulerPod };
+          this._pods.set(key, kept.seen);
+          this._stateOf(kept.seen.service, false).pods.set(key, kept.view);
+        }
+      },
+    },
+    'scheduler-run': {
+      read: (key) => {
+        const run = this._runs.get(key);
+        return run === undefined ? undefined : { ...run };
+      },
+      restore: (entries) => {
+        this._runs.clear();
+        for (const { key, value } of entries) {
+          this._runs.set(key, value as unknown as SchedulerRun);
+        }
+      },
+    },
+  });
 
   /** Registers the scheduler's channels on the plumbing; once. */
   register(): void {
@@ -179,21 +240,27 @@ class SchedulerRegistry {
     }
     this._isRegistered = true;
     const ch = SCHEDULER_EVENT_CHANNELS;
+    // Each event answers once what it changed is in the registry store.
     hookChannels.onEvent(ch.announced, (data, sender) => {
       this.announced(data, sender);
+      return this._mirror.settled();
     });
     hookChannels.onEvent(ch.beat, (data) => {
       this.beat(data);
+      return this._mirror.settled();
     });
     hookChannels.onEvent(ch.controlChanged, (data) => {
       this.controlChanged(data);
+      return this._mirror.settled();
     });
     hookChannels.onEvent(ch.drained, (data) => {
       this.drained(data);
+      return this._mirror.settled();
     });
     for (const event of ['started', 'progressed', 'finished'] as const) {
       hookChannels.onEvent(ch[event], (data, sender) => {
         this.run(event, data, sender);
+        return this._mirror.settled();
       });
     }
     hookChannels.onRequest('scheduler.jobs', (data) =>
@@ -236,6 +303,7 @@ class SchedulerRegistry {
       state.jobs.clear();
       state.version = version;
     }
+    this._mirror.touch('scheduler-service', service);
     for (const job of jobs) {
       const known = state.jobs.get(job.job);
       state.jobs.set(job.job, {
@@ -284,6 +352,7 @@ class SchedulerRegistry {
       ...(isRecord(data['control']) ? { control: data['control'] } : {}),
       ...(at === undefined ? {} : { controlChangedAt: at }),
     });
+    this._mirror.touch('scheduler-service', service);
   }
 
   /** Takes `scheduler.drained`. */
@@ -334,6 +403,7 @@ class SchedulerRegistry {
     // Re-inserted, so the map keeps the newest last.
     this._runs.delete(run.runId);
     this._runs.set(run.runId, run);
+    this._mirror.touch('scheduler-run', run.runId);
     const maxRuns = Math.max(1, this._limits().maxRuns);
     while (this._runs.size > maxRuns) {
       const oldest = this._runs.keys().next().value;
@@ -341,6 +411,7 @@ class SchedulerRegistry {
         break;
       }
       this._runs.delete(oldest);
+      this._mirror.touch('scheduler-run', oldest);
       this._count({ runs: 1 });
     }
   }
@@ -482,13 +553,33 @@ class SchedulerRegistry {
     }
   }
 
+  /** Builds the services, pods and runs again from the registry store; the application does at its start. */
+  load(): Promise<void> {
+    return this._mirror.load();
+  }
+
+  /** `load` when replicas share the store: what the others took since this one last read it. */
+  sync(): Promise<void> {
+    return this._mirror.sync();
+  }
+
+  /** Resolves when everything changed so far (also by a prune) is in the registry store. */
+  settled(): Promise<void> {
+    return this._mirror.settled();
+  }
+
   /** What was forgotten since the start. */
   get dropped(): SchedulerDropped {
     return this._dropped;
   }
 
-  /** Forgets every service, pod and run, and the counts. Only for tests. */
+  /**
+   * Forgets every service, pod and run, and the counts: this copy, and the store's entries when
+   * they are kept in memory (an attached store keeps them, as a restart does). Only for tests.
+   */
   $testReset(): void {
+    this._mirror.$testReset();
+    hookStores.$testResetRegistry();
     this._services.clear();
     this._pods.clear();
     this._runs.clear();
@@ -514,6 +605,7 @@ class SchedulerRegistry {
       seenAt: now,
       ...(drainedAt === undefined ? {} : { drainedAt }),
     });
+    this._mirror.touch('scheduler-pod', pod);
     const excess = this._pods.size - Math.max(1, this._limits().maxPods);
     if (excess <= 0) {
       return;
@@ -534,6 +626,7 @@ class SchedulerRegistry {
   private _forgetPod(pod: string, seen: PodSeen): void {
     this._pods.delete(pod);
     this._services.get(seen.service)?.pods.delete(pod);
+    this._mirror.touch('scheduler-pod', pod);
   }
 
   /** Forgets the services left without a pod; gives their names. */
@@ -541,6 +634,7 @@ class SchedulerRegistry {
     const empty = [...this._services].filter(([, s]) => s.pods.size === 0).map(([name]) => name);
     for (const name of empty) {
       this._services.delete(name);
+      this._mirror.touch('scheduler-service', name);
     }
     return empty;
   }
@@ -603,11 +697,15 @@ class SchedulerRegistry {
     );
   }
 
-  private _stateOf(service: string): ServiceState {
+  /** The state of a service, made when missing; a new one is noted for the store unless it is being restored. */
+  private _stateOf(service: string, shouldTouch = true): ServiceState {
     let state = this._services.get(service);
     if (state === undefined) {
       state = { version: '', pods: new Map(), jobs: new Map() };
       this._services.set(service, state);
+      if (shouldTouch) {
+        this._mirror.touch('scheduler-service', service);
+      }
     }
     return state;
   }

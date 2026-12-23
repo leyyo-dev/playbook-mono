@@ -13,18 +13,14 @@ import {
   HubLoggerConfig,
 } from '@leyyo/app-hub';
 import { HookConfig } from '../config/hook.config.ts';
-import {
-  ChannelLog,
-  type ChannelLogDropped,
-  type ChannelLogLimits,
-  type ChannelRead,
-} from './channel-log.ts';
+import type { ChannelLogDropped, ChannelLogLimits, ChannelRead } from './channel-log.ts';
 import { HookChannelInvalidError } from './errors/hook-channel-invalid.error.ts';
 import { HookChannelReservedError } from './errors/hook-channel-reserved.error.ts';
 import { HookChannelUnknownError } from './errors/hook-channel-unknown.error.ts';
 import { HookReportRefusedError } from './errors/hook-report-refused.error.ts';
 import type { HookPollResponse } from '@leyyo/http';
 import { HOOK_CHANNEL_PATTERN, type HookPollMode } from './hook-wire.ts';
+import { hookStores } from '../store/hook-stores.ts';
 
 /** Who sent an event or a request, as far as the transport tells. */
 export interface HookSender {
@@ -63,7 +59,8 @@ const MODES: readonly string[] = ['shared', 'broadcast'] satisfies readonly Hook
 
 /**
  * The plumbing of `/leyyo/hooks` (leyyo/common-mono `docs/hooks.md`, sections 3 and 3.1), the
- * same for every transport and every area: it keeps what is written to each channel, hands the
+ * same for every transport and every area: it keeps what is written to each channel (in the
+ * channel store of `hookStores`: memory for one process, records for replicas), hands the
  * events to the handlers the area modules registered, answers requests through them and serves
  * the polls. It knows no area; a module plugs in with `onEvent`, `onRequest` and `write`.
  * As the central application it signs what it sends down (`hubSigning.sign` with
@@ -84,7 +81,6 @@ class HookChannels {
   private readonly _events = new Map<string, HookEventHandler[]>();
   private readonly _requests = new Map<string, HookRequestHandler>();
   private readonly _writers = new Set<HookChannelWriter>();
-  private readonly _log = new ChannelLog();
 
   /** Adds a handler of a channel's events. */
   onEvent(channel: string, handler: HookEventHandler): void {
@@ -177,18 +173,18 @@ class HookChannels {
   }
 
   /** The channels with items, and how many each keeps. */
-  get channels(): Readonly<Record<string, number>> {
-    return this._log.channels();
+  channels(): Promise<Readonly<Record<string, number>>> {
+    return hookStores.channels.channels();
   }
 
-  /** What the log dropped (relay channels, groups) since the start. */
+  /** What this process dropped (relay channels, groups) since the start. */
   get dropped(): ChannelLogDropped {
-    return this._log.dropped;
+    return hookStores.channels.dropped;
   }
 
   /** The number of shared-poll groups a channel keeps. */
-  groupCount(channel: string): number {
-    return this._log.groupCount(channel);
+  groupCount(channel: string): Promise<number> {
+    return hookStores.channels.groupCount(channel);
   }
 
   /**
@@ -211,7 +207,7 @@ class HookChannels {
       throw new HookChannelReservedError(channel);
     }
     const opened = await this._opened(channel, data);
-    this._log.append(channel, data, this._limits(), !this._events.has(channel));
+    await hookStores.channels.append(channel, data, this._limits(), !this._events.has(channel));
     for (const handler of this._events.get(channel) ?? []) {
       await handler(opened, sender);
     }
@@ -243,7 +239,7 @@ class HookChannels {
   async write(channel: string, data: object): Promise<void> {
     this.check(channel);
     const signed = await this._signed(channel, data);
-    this._log.append(channel, signed, this._limits());
+    await hookStores.channels.append(channel, signed, this._limits());
     for (const writer of this._writers) {
       try {
         await writer(channel, signed);
@@ -258,14 +254,15 @@ class HookChannels {
    * (`after`) and keeps nothing per instance. `shared` reads after the cursor the server keeps
    * for the channel and the `group` and moves it past the items before answering, so each item
    * reaches one poll of the group; a new group starts where a first broadcast poll would, at the
-   * oldest item kept. Polls are answered one after the other, so two polls of a group never get
-   * the same items. Without a `mode` (an older transport), a poll with a `group` is `shared`, one
+   * oldest item kept. The store moves the cursor atomically (one turn of the event loop in
+   * memory, a compare-and-set on records), so two polls of a group never get the same items, on
+   * one replica or on two. Without a `mode` (an older transport), a poll with a `group` is `shared`, one
    * without reads by its cursor. `instance` is only for bookkeeping. A poll never makes a channel;
    * each channel keeps at most `HOOK_MAX_GROUPS` groups, and drops one not polled for
    * `HOOK_GROUP_IDLE_MS` (it starts again at the oldest item kept).
    * @throws {HookChannelInvalidError}; `BadRequestError` for an unknown mode.
    */
-  poll(channel: string, query: HookPollQuery): HookPollResponse {
+  async poll(channel: string, query: HookPollQuery): Promise<HookPollResponse> {
     this.check(channel);
     const { mode, group } = query;
     if (mode !== undefined && !MODES.includes(mode)) {
@@ -275,7 +272,7 @@ class HookChannels {
     const how: ChannelRead = isShared
       ? { by: 'group', group: group ?? '' }
       : { by: 'cursor', after: query.after };
-    return this._log.read(channel, how, this._limits());
+    return hookStores.channels.read(channel, how, this._limits());
   }
 
   /**
@@ -289,13 +286,16 @@ class HookChannels {
   }
 
   /** Drops the groups that were not polled for `HOOK_GROUP_IDLE_MS`; the pruner calls it. */
-  prune(): void {
-    this._log.prune(this._limits());
+  async prune(): Promise<void> {
+    await hookStores.channels.prune(this._limits());
   }
 
-  /** Forgets the items of every channel; the handlers stay. Only for tests. */
+  /**
+   * Forgets the stores, so the items of every channel (the next use makes memory stores, or a
+   * test attaches its own); the handlers stay. Only for tests.
+   */
   $testReset(): void {
-    this._log.$testReset();
+    hookStores.$testReset();
   }
 
   /**

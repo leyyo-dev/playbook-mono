@@ -43,6 +43,7 @@ plumbing that knows no area:
 | Module      | Folder             | What it does                                                                                   |
 | ----------- | ------------------ | ---------------------------------------------------------------------------------------------- |
 | plumbing    | `src/hooks/`       | the routes of `/leyyo/hooks`, channels and polls (shared, broadcast), requests, auth, broker   |
+| stores      | `src/store/`       | where the channels, the cursors and the modules' entries are kept: memory, or shared records   |
 | data source | `src/sources/`     | the connections of every service and pod (`{area}.opened`, `.closed`), the secrets they share  |
 | scheduler   | `src/scheduler/`   | the services, pods, jobs and runs of the schedulers, and the commands queued for them          |
 | errors      | `src/error-watch/` | the errors the services watch (rules set at run time), what is done with each raised one       |
@@ -61,9 +62,9 @@ types from `@leyyo/scheduler`. Importing the package starts no scheduler here: w
 timing provider (`scheduler.isConfigured`) its host starts nothing (no store, timer, heartbeat or
 command channel).
 
-**Everything is kept in memory.** This is a reference of the contract, not a product: a restart
-forgets every connection, job, run and queued command, and one process serves everything (no
-state shared between replicas).
+**Where the state is kept** is the application's choice (`HOOK_STORE_DRIVER`, see
+[Stores](#stores)): in memory by default (one process; a restart forgets every connection, job,
+run and queued command), or on a database shared by every replica.
 
 **Everything it keeps is bounded**, by count or by age, with the defaults below (see
 [Environment](#environment)); what a bound forgets is logged and counted (`dropped` of
@@ -95,6 +96,60 @@ level's `until` starts writes to the channels, so it is deferred work: the stop 
 waits for it before the channels close. A pod that
 dies without closing its connections leaves them open until `REGISTRY_MAX_CONNECTIONS` pushes them
 out: the data-source events have no heartbeat.
+
+## Stores
+
+The server keeps its state in two stores (`hookStores`; the design is in the repository's
+`docs/design.md`):
+
+| Store    | Contract            | What it keeps                                                                                                                        |
+| -------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| channels | `HookChannelStore`  | the items of every channel, their sequence numbers, the cursors of the shared-poll groups                                            |
+| registry | `HookRegistryStore` | the entries of the modules (maintenances, levels, rules, pods, jobs, runs, connections) and the counters behind the command versions |
+
+```ts
+import { HookStoreRecords } from './store/hook-store-records.ts';
+
+// On the system records of @leyyo/record, in the record store `main` (any database it runs on):
+HookStoreRecords.create().configure({ store: 'main' }).attach();
+// Or in the memory of the process (what a first use does on its own):
+hookStores.attachMemory();
+```
+
+`HookAppSetup` attaches them from `HOOK_STORE_DRIVER`, unless the application attached its own
+before the start:
+
+- `memory` (the default): one process, nothing survives a restart. Fine on a developer machine
+  (`IS_LOCAL=true`) and in `development` and `test`; anywhere else the start fails with
+  `leyyo.playbook.hook.store.memory-refused` unless `HOOK_STORE_MEMORY_REASON` says why memory is
+  enough (playbook-t156).
+- `postgres`: the system records on the PostgreSQL database of the `SQL_POSTGRES_*` keys
+  (`@leyyo/sql-postgres`, `@leyyo/record-postgres`), in the tables `leyyo_playbook_hook_*`. The
+  schema step `records.playbook_hook.main` makes them (`leyyo run core.schema`); in development
+  and test the start does.
+
+On a shared store:
+
+- **A restart keeps everything but the statistics**: the items and cursors of the channels
+  (playbook-t144), what the operators set and the versions of their commands (playbook-t153), the
+  pods, jobs, runs and connections (playbook-t154). The error counts and the `dropped` counters
+  start again at zero.
+- **Replicas share the channels.** Every replica appends to one sequence per channel, without a
+  hole and without a number given twice (playbook-t145), and a shared-poll group has one cursor
+  for all of them, moved by compare-and-set: each item reaches one poll of the group, whichever
+  replica answers, and none is passed over (playbook-t146).
+- **Replicas share what the operators set.** A maintenance, a level or a rule is read from the
+  store before it is changed and before a pod is answered, so a pod that asks any replica gets
+  the state of the last change (playbook-t155); the list routes may be `HOOK_STORE_REFRESH_MS`
+  behind.
+- **Not yet for several replicas:** the pods, runs and connections are written entry by entry,
+  the last write wins, from a copy that may be `HOOK_STORE_REFRESH_MS` old, and the error counts
+  with their alerts are per replica (`docs/design.md`, 4.3 and 6). One replica on a shared store
+  has none of this.
+
+A module keeps its own maps as the copy its reads are served from and writes every change through
+to the registry store (`RegistryMirror`); `HookStoreHost` loads the copies at the start and, on a
+shared store, again every `HOOK_STORE_REFRESH_MS`.
 
 ## Run it
 
@@ -129,8 +184,8 @@ kebab-case):
 - `mode=broadcast`: the items after `after` (all the kept ones without it) and the next `cursor`;
   nothing is kept per instance.
 - `mode=shared`: the server keeps one cursor per channel and `group` and moves it past the items
-  before answering, so each item reaches one poll of the group (at most once; playbook-t32, playbook-t68); polls are served
-  one after the other. A group seen the first time starts at the oldest item kept, as a first
+  before answering, so each item reaches one poll of the group (at most once; playbook-t32, playbook-t68); the store
+  moves it atomically, on one replica or on several (playbook-t146). A group seen the first time starts at the oldest item kept, as a first
   broadcast poll does. `instance` is only for bookkeeping.
 - Without a `mode` (an older transport): a poll with a `group` is `shared`, one without reads by
   its `after`.
@@ -387,6 +442,9 @@ a ready hook (playbook-t142).
 | `REGISTRY_MAX_RULES`                | `1000`          | error rules and logger levels kept, each                                                                   |
 | `REGISTRY_MAX_LOGGER_NAMES`         | `10000`         | declared logger names kept over every service                                                              |
 | `REGISTRY_PRUNE_INTERVAL_MS`        | `60000`         | how often the pruner runs                                                                                  |
+| `HOOK_STORE_DRIVER`                 | `memory`        | where the state is kept: `memory`, or `postgres` (the system records; reads `SQL_POSTGRES_*`)              |
+| `HOOK_STORE_MEMORY_REASON`          | unset           | why memory is enough outside a developer machine, `development` and `test`; the start fails without it     |
+| `HOOK_STORE_REFRESH_MS`             | `2000`          | how often a replica reads its modules again from a shared store                                            |
 | `HOOK_BROKER_DRIVER`                | `none`          | `none`, `nats`, `rabbitmq` or `kafka`                                                                      |
 | `HOOK_BROKER_GROUP`                 | `playbook-hook` | the first part of the server's consumer groups                                                             |
 

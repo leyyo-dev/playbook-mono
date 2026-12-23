@@ -45,23 +45,37 @@ export class RegistryPruner {
 
   /**
    * Prunes every registry and the channels once; a failure is logged, the next tick tries again.
-   * The expiry of the logger levels writes to the channels: it is deferred work
-   * (`backgroundWork.defer`), so the application's stop waits for it before the channels close.
+   * What writes is one piece of deferred work (`backgroundWork.defer`), so the application's stop
+   * waits for it before the channels close: the channel store drops its idle groups, what the
+   * registries forgot leaves the registry store, and the expiry of the logger levels writes to
+   * the channels.
    */
   prune(): void {
     try {
-      hookChannels.prune();
       schedulerRegistry.prune();
       sourceRegistry.prune();
     } catch (e) {
       log.warn('pruning failed', e);
     }
-    // A level whose `until` came is removed on the pods; its own timer does it too.
-    backgroundWork.defer(
-      loggerRegistry.expire().catch((e: unknown) => {
-        log.warn('expiring logger levels failed', e);
-      }),
-    );
+    backgroundWork.defer(this._pruneStores());
+  }
+
+  /** The part of a prune that writes to the stores; each step logs its own failure. */
+  private async _pruneStores(): Promise<void> {
+    const steps: readonly (readonly [string, () => Promise<void>])[] = [
+      ['pruning the channel store failed', () => hookChannels.prune()],
+      ['writing what the registries forgot failed', () => schedulerRegistry.settled()],
+      ['writing what the registries forgot failed', () => sourceRegistry.settled()],
+      // A level whose `until` came is removed on the pods; its own timer does it too.
+      ['expiring logger levels failed', () => loggerRegistry.expire()],
+    ];
+    for (const [message, step] of steps) {
+      try {
+        await step();
+      } catch (e) {
+        log.warn(message, e);
+      }
+    }
   }
 
   /** Stops the loop. */

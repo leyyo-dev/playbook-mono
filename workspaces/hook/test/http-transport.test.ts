@@ -269,7 +269,7 @@ describe('operators and the command channels', () => {
     await secured
       .client({ apiKey: 'operator-key' })
       .post('/registry/scheduler/jobs/billing.Nightly/trigger', { service: 'billing' });
-    testMatch.same(Object.keys(hookChannels.channels).sort(), [
+    testMatch.same(Object.keys(await hookChannels.channels()).sort(), [
       'demo.x',
       'scheduler.stop-all',
       'scheduler.trigger-job',
@@ -285,7 +285,7 @@ describe('operators and the command channels', () => {
           ForbiddenError,
         );
       }
-      assert.equal(hookChannels.channels['scheduler.stop-all'], undefined);
+      assert.equal((await hookChannels.channels())['scheduler.stop-all'], undefined);
       assert.ok(hookChannels.reservedChannels.includes('scheduler.trigger-job'));
       assert.equal(
         lines.filter((l) => l.message === 'a post to a channel only the server writes is refused')

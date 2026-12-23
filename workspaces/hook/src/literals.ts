@@ -4,6 +4,8 @@ import { defineLiteral } from '@leyyo/core';
 import { FQN } from './namespace.ts';
 import { ErrorRuleLevelItems } from './error-watch/error-rule-level.ts';
 import { HookBrokerDriverItems } from './hook-broker-driver.ts';
+import { HookStoreDriverItems } from './hook-store-driver.ts';
 
 defineLiteral(HookBrokerDriverItems, FQN.of('HookBrokerDriver'));
+defineLiteral(HookStoreDriverItems, FQN.of('HookStoreDriver'));
 defineLiteral(ErrorRuleLevelItems, FQN.of('ErrorRuleLevel'));

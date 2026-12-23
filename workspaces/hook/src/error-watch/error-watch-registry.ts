@@ -3,6 +3,8 @@ import { RegistryConfig } from '../config/registry.config.ts';
 import type { ErrorRuleLevel } from './error-rule-level.ts';
 import { HookLimitReachedError } from '../hooks/errors/hook-limit-reached.error.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
+import { hookStores } from '../store/hook-stores.ts';
+import { RegistryMirror } from '../store/registry-mirror.ts';
 
 /** The channels of the errors area (leyyo/common-mono `docs/hooks.md`, section 6.8). */
 const ERROR_WATCH_CHANNELS = {
@@ -182,6 +184,26 @@ class ErrorWatchRegistry {
   private _isRegistered = false;
   private _notifiers: readonly ErrorAlertNotifier[] = [];
   private _dropped: ErrorWatchDropped = { counts: 0, malformed: 0 };
+  /** The rules are written through to the registry store (the kind `error-rule`); the counts are not. */
+  private readonly _mirror = new RegistryMirror('error-watch', {
+    'error-rule': {
+      read: (key) => {
+        const [scope = GLOBAL, name = ''] = key.split('\n');
+        const kept = this._rules.get(scope)?.get(name);
+        return kept === undefined ? undefined : { ...kept };
+      },
+      restore: (entries) => {
+        this._rules.clear();
+        for (const { value } of entries) {
+          const rule = value as unknown as ErrorRule;
+          const scope = rule.service ?? GLOBAL;
+          const kept = this._rules.get(scope) ?? new Map<string, ErrorRule>();
+          kept.set(rule.name, rule);
+          this._rules.set(scope, kept);
+        }
+      },
+    },
+  });
 
   /** Registers the errors area on the plumbing; once. */
   register(): void {
@@ -191,9 +213,11 @@ class ErrorWatchRegistry {
     this._isRegistered = true;
     const ch = ERROR_WATCH_CHANNELS;
     hookChannels.onEvent(ch.raised, (data, sender) => this.raised(data, sender));
-    hookChannels.onRequest(ch.watched, (data) =>
-      this.watchOf(isRecord(data) ? textOf(data['service']) : undefined),
-    );
+    hookChannels.onRequest(ch.watched, async (data) => {
+      // Another replica may have changed a rule since this one last read the store.
+      await this.sync();
+      return this.watchOf(isRecord(data) ? textOf(data['service']) : undefined);
+    });
     // Only the server writes them: a service's post to them is refused.
     hookChannels.reserve(ch.watchChanged);
     hookChannels.reserve(ch.alerted);
@@ -251,6 +275,7 @@ class ErrorWatchRegistry {
    * @throws {HookLimitReachedError} for a new rule past `REGISTRY_MAX_RULES`.
    */
   async setRule(input: ErrorRuleInput): Promise<ErrorRuleChange> {
+    await this.sync();
     const scope = input.service ?? GLOBAL;
     const rules = this._rules.get(scope);
     if (rules?.has(input.name) !== true && this.rules().length >= this._maxRules()) {
@@ -265,6 +290,9 @@ class ErrorWatchRegistry {
     const kept = rules ?? new Map<string, ErrorRule>();
     kept.set(rule.name, rule);
     this._rules.set(scope, kept);
+    this._mirror.touch('error-rule', `${scope}\n${rule.name}`);
+    // In the store before the command goes out: a pod that asks right after it gets it.
+    await this._mirror.settled();
     log.warn('error rule set', { ...rule });
     const commands = wasWatched ? [] : [await this._send(input.service, [rule.name], [])];
     return { rule, commands };
@@ -277,6 +305,7 @@ class ErrorWatchRegistry {
    * changes nothing.
    */
   async removeRule(name: string, service?: string): Promise<ErrorRuleChange> {
+    await this.sync();
     const scope = service ?? GLOBAL;
     const rules = this._rules.get(scope);
     if (rules?.delete(name) !== true) {
@@ -285,6 +314,8 @@ class ErrorWatchRegistry {
     if (rules.size === 0) {
       this._rules.delete(scope);
     }
+    this._mirror.touch('error-rule', `${scope}\n${name}`);
+    await this._mirror.settled();
     log.warn('error rule removed', { name, ...(service === undefined ? {} : { service }) });
     if (service !== undefined) {
       return {
@@ -298,6 +329,23 @@ class ErrorWatchRegistry {
       }
     }
     return { commands };
+  }
+
+  /** Builds the rules again from the registry store; the application does at its start. */
+  load(): Promise<void> {
+    return this._mirror.load();
+  }
+
+  /**
+   * `load` when replicas share the store, and the version of the last change any of them made
+   * (the store's counter), so a watch answered here is never marked older than it is.
+   */
+  async sync(): Promise<void> {
+    if (!this._mirror.isShared) {
+      return;
+    }
+    await this._mirror.load();
+    this._version = Math.max(this._version, await hookStores.registry.current('errors-version'));
   }
 
   /** The rules, those for every service first, then by service and name. */
@@ -372,6 +420,8 @@ class ErrorWatchRegistry {
     this._counts.clear();
     this._version = 0;
     this._dropped = { counts: 0, malformed: 0 };
+    this._mirror.$testReset();
+    hookStores.$testResetRegistry();
   }
 
   /** Whether a name is watched for a scope: by a rule of its own or one for every service. */
@@ -390,7 +440,11 @@ class ErrorWatchRegistry {
     on: string[],
     off: string[],
   ): Promise<ErrorWatchCommand> {
-    this._version = Math.max(this._version + 1, Date.now());
+    // From the store's counter: above every version before, also another replica's.
+    this._version = await this._mirror.advance(
+      'errors-version',
+      Math.max(this._version + 1, Date.now()),
+    );
     const channel = ERROR_WATCH_CHANNELS.watchChanged;
     const command = {
       ...(service === undefined ? {} : { service }),

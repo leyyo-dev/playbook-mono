@@ -72,8 +72,8 @@ const countOf = (name: string): ErrorCount | undefined =>
   errorWatchRegistry.counts().find((c) => c.name === name && c.service === own);
 
 /** What the server wrote to a channel, oldest first. */
-const written = <T>(channel: string): T[] =>
-  hookChannels.poll(channel, { mode: 'broadcast' }).items as T[];
+const written = async <T>(channel: string): Promise<T[]> =>
+  (await hookChannels.poll(channel, { mode: 'broadcast' })).items as T[];
 
 describe('acting on an error, without a deploy', () => {
   test('[playbook-t40] a rule an operator sets reaches every pod as the watched name', async () => {
@@ -127,8 +127,8 @@ describe('acting on an error, without a deploy', () => {
     for (const id of ['i-1', 'i-2', 'i-3']) {
       new InvoiceOverdueError(id);
     }
-    await until(() => written('errors.alerted').length === 1);
-    testMatch.like(written('errors.alerted')[0], {
+    await until(async () => (await written('errors.alerted')).length === 1);
+    testMatch.like((await written('errors.alerted'))[0], {
       service: own,
       name: 'velo.invoices.OverdueError',
       rule: 'velo.invoices.*',
@@ -148,7 +148,7 @@ describe('acting on an error, without a deploy', () => {
       .request<{ version: number; on: string[]; off: string[] }>('errors.watched', {
         service: own,
       });
-    const last = written<ErrorWatchCommand>('errors.watch-changed').at(-1);
+    const last = (await written<ErrorWatchCommand>('errors.watch-changed')).at(-1);
     testMatch.same(watch, { version: last?.version, on: ['velo.invoices.*', DECLINED], off: [] });
     const other = await server
       .transport('panel')

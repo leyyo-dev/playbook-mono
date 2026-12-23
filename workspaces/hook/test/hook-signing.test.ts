@@ -41,7 +41,7 @@ describe('signing on the hook server', () => {
     } finally {
       remove();
     }
-    const polled = hookChannels.poll('demo.signed-command', { mode: 'broadcast' });
+    const polled = await hookChannels.poll('demo.signed-command', { mode: 'broadcast' });
     const [item] = polled.items;
     testMatch.same(written, [item]);
     testMatch.like(await hubSigning.open('demo.signed-command', item, { current: PUBLIC }), {
@@ -84,8 +84,8 @@ describe('signing on the hook server', () => {
     await hookChannels.write('demo.fresh-command', { version: 1 });
     await hookChannels.write('demo.late-command', { version: 2 });
     const after = Date.now();
-    const [fresh] = hookChannels.poll('demo.fresh-command', { mode: 'broadcast' }).items;
-    const [late] = hookChannels.poll('demo.late-command', { mode: 'broadcast' }).items;
+    const [fresh] = (await hookChannels.poll('demo.fresh-command', { mode: 'broadcast' })).items;
+    const [late] = (await hookChannels.poll('demo.late-command', { mode: 'broadcast' })).items;
     const keys = { current: PUBLIC };
     testMatch.like(
       await hubSigning.open('demo.fresh-command', fresh, keys, before + MAX_AGE_MS - 1_000),
@@ -105,7 +105,7 @@ describe('a key per area', () => {
 
   const polledOf = async (channel: string): Promise<unknown> => {
     await hookChannels.write(channel, { version: 1 });
-    return hookChannels.poll(channel, { mode: 'broadcast' }).items[0];
+    return (await hookChannels.poll(channel, { mode: 'broadcast' })).items[0];
   };
 
   test('[playbook-t139] a channel of an area with HUB_<AREA>_SIGNING_KEY is signed with it; the services of that area check it with its own key', async () => {

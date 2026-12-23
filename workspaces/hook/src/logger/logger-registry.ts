@@ -9,6 +9,8 @@ import {
 import { RegistryConfig } from '../config/registry.config.ts';
 import { HookLimitReachedError } from '../hooks/errors/hook-limit-reached.error.ts';
 import { hookChannels, type HookSender } from '../hooks/hook-channels.ts';
+import { hookStores } from '../store/hook-stores.ts';
+import { RegistryMirror } from '../store/registry-mirror.ts';
 
 /** The channels of the logger area (leyyo/common-mono `docs/hooks.md`, section 6.5). */
 const LOGGER_CHANNELS = {
@@ -102,7 +104,9 @@ const textOf = (value: unknown): string | undefined =>
  * Each change goes down on `logger.levels-changed` with a version above every one before; a pod
  * that starts asks `logger.levels` and takes the whole state (`HUB_LOGGER_SHOULD_FETCH_ON_START`),
  * so a level survives a restart of the pods. It also keeps the logger names the services declare
- * (`logger.declared`), for the panel to choose from. Kept in memory, like the scheduler module.
+ * (`logger.declared`), for the panel to choose from. The levels (the kind `logger-level`) and the
+ * declarations (`logger-declared`) are written through to the registry store, and the versions
+ * come from its counter `logger-version`, so they outlive a restart and replicas agree on them.
  */
 class LoggerRegistry {
   /** The levels by service (`''` for every service), then by key. */
@@ -114,6 +118,38 @@ class LoggerRegistry {
   /** Cancels the planned expiry of the next `until`. */
   private _cancelExpiry: StopWork | undefined;
   private _dropped: LoggerDropped = { declarations: 0, expired: 0 };
+  private readonly _mirror = new RegistryMirror('logger', {
+    'logger-level': {
+      read: (key) => {
+        const [scope = GLOBAL, name = ''] = key.split('\n');
+        const kept = this._levels.get(scope)?.get(name);
+        return kept === undefined ? undefined : { ...kept };
+      },
+      restore: (entries) => {
+        this._levels.clear();
+        for (const { value } of entries) {
+          const level = value as unknown as LoggerLevel;
+          const scope = level.service ?? GLOBAL;
+          const kept = this._levels.get(scope) ?? new Map<string, LoggerLevel>();
+          kept.set(level.key, level);
+          this._levels.set(scope, kept);
+        }
+        this._arm();
+      },
+    },
+    'logger-declared': {
+      read: (key) => {
+        const kept = this._declared.get(key);
+        return kept === undefined ? undefined : { ...kept };
+      },
+      restore: (entries) => {
+        this._declared.clear();
+        for (const { key, value } of entries) {
+          this._declared.set(key, value as unknown as DeclaredLoggers);
+        }
+      },
+    },
+  });
 
   /** Registers the logger area on the plumbing; once. */
   register(): void {
@@ -123,10 +159,13 @@ class LoggerRegistry {
     this._isRegistered = true;
     hookChannels.onEvent(LOGGER_CHANNELS.declared, (data, sender) => {
       this.declared(data, sender);
+      return this._mirror.settled();
     });
-    hookChannels.onRequest(LOGGER_CHANNELS.levels, (data) =>
-      this.stateOf(isRecord(data) ? textOf(data['service']) : undefined),
-    );
+    hookChannels.onRequest(LOGGER_CHANNELS.levels, async (data) => {
+      // Another replica may have changed a level since this one last read the store.
+      await this.sync();
+      return this.stateOf(isRecord(data) ? textOf(data['service']) : undefined);
+    });
     // Only the server writes it: a service's post to it is refused.
     hookChannels.reserve(LOGGER_CHANNELS.levelsChanged);
   }
@@ -145,12 +184,14 @@ class LoggerRegistry {
       .slice(0, max);
     this._declared.delete(service);
     this._declared.set(service, { service, loggers: names, declaredAt: new Date().toISOString() });
+    this._mirror.touch('logger-declared', service);
     let total = [...this._declared.values()].reduce((sum, d) => sum + d.loggers.length, 0);
     for (const [name, declaration] of this._declared) {
       if (total <= max || name === service) {
         break;
       }
       this._declared.delete(name);
+      this._mirror.touch('logger-declared', name);
       total -= declaration.loggers.length;
       this._dropped = { ...this._dropped, declarations: this._dropped.declarations + 1 };
       log.info('logger declaration forgotten over REGISTRY_MAX_LOGGER_NAMES', { service: name });
@@ -173,6 +214,7 @@ class LoggerRegistry {
         throw new BadRequestError({ field: 'until', value: input.until });
       }
     }
+    await this.sync();
     const scope = input.service ?? GLOBAL;
     const kept = this._levels.get(scope) ?? new Map<string, LoggerLevel>();
     const max = Math.max(1, config.get(RegistryConfig).maxRules);
@@ -187,6 +229,9 @@ class LoggerRegistry {
     };
     kept.set(level.key, level);
     this._levels.set(scope, kept);
+    this._mirror.touch('logger-level', `${scope}\n${level.key}`);
+    // In the store before the command goes out: a pod that asks right after it gets it.
+    await this._mirror.settled();
     log.warn('logger level set', { ...level });
     const commands = [
       await this._send(input.service, { [level.key]: level.level }, input.reason),
@@ -203,6 +248,7 @@ class LoggerRegistry {
    * nothing.
    */
   async remove(key: string, service?: string, reason?: string): Promise<LoggerLevelChange> {
+    await this.sync();
     const scope = service ?? GLOBAL;
     const kept = this._levels.get(scope);
     if (kept?.delete(key) !== true) {
@@ -211,6 +257,8 @@ class LoggerRegistry {
     if (kept.size === 0) {
       this._levels.delete(scope);
     }
+    this._mirror.touch('logger-level', `${scope}\n${key}`);
+    await this._mirror.settled();
     log.warn('logger level removed', {
       key,
       ...(service === undefined ? {} : { service }),
@@ -250,6 +298,23 @@ class LoggerRegistry {
     return { version: this._version, levels };
   }
 
+  /** Builds the levels and the declarations again from the registry store; the application does at its start. */
+  load(): Promise<void> {
+    return this._mirror.load();
+  }
+
+  /**
+   * `load` when replicas share the store, and the version of the last change any of them made
+   * (the store's counter), so a state answered here is never marked older than it is.
+   */
+  async sync(): Promise<void> {
+    if (!this._mirror.isShared) {
+      return;
+    }
+    await this._mirror.load();
+    this._version = Math.max(this._version, await hookStores.registry.current('logger-version'));
+  }
+
   /** The logger names of every service, the most recently declared first. */
   declarations(): readonly DeclaredLoggers[] {
     return [...this._declared.values()].reverse();
@@ -260,6 +325,7 @@ class LoggerRegistry {
    * the pruner too.
    */
   async expire(): Promise<void> {
+    await this.sync();
     const now = Date.now();
     const due = this.levels().filter((l) => this._isExpired(l, now));
     for (const level of due) {
@@ -274,12 +340,18 @@ class LoggerRegistry {
     return this._dropped;
   }
 
-  /** Forgets every level and declaration, the version and the timer. Only for tests. */
+  /**
+   * Forgets every level and declaration, the version and the timer: this copy, and the store's
+   * entries when they are kept in memory (an attached store keeps them, as a restart does). Only
+   * for tests.
+   */
   $testReset(): void {
     this._levels.clear();
     this._declared.clear();
     this._version = 0;
     this._dropped = { declarations: 0, expired: 0 };
+    this._mirror.$testReset();
+    hookStores.$testResetRegistry();
     this._cancelExpiry?.();
     this._cancelExpiry = undefined;
   }
@@ -302,14 +374,19 @@ class LoggerRegistry {
 
   /**
    * Writes a change of the levels, with a version above every one before: the time in ms, or one
-   * more when two changes come within one, so a server that restarts goes on above its old ones.
+   * more than the last when that is higher (two changes within one ms, a replica whose clock is
+   * behind). The store's counter gives it, so a server that restarts goes on above its old ones
+   * and two replicas never give one version.
    */
   private async _send(
     service: string | undefined,
     levels: Record<string, LogLevel | null>,
     reason: string | undefined,
   ): Promise<LoggerLevelsCommand> {
-    this._version = Math.max(this._version + 1, Date.now());
+    this._version = await this._mirror.advance(
+      'logger-version',
+      Math.max(this._version + 1, Date.now()),
+    );
     const channel = LOGGER_CHANNELS.levelsChanged;
     const command = {
       ...(service === undefined ? {} : { service }),
