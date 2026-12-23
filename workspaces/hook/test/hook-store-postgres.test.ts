@@ -19,6 +19,7 @@ import {
 import type { RecordsHookChannelStore } from '../src/store/records-hook-channel-store.ts';
 import { RecordsHookRegistryStore } from '../src/store/records-hook-registry-store.ts';
 import { runEach, startOnFreePort } from '../../../test/support.ts';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against a real server when SQL_POSTGRES_HOST is set, with the other SQL_POSTGRES_* keys
 // (`ly-postgres` of leyyo/docker-compose); skipped otherwise. The run keeps its tables in a
@@ -107,6 +108,11 @@ const podsOf = (service: string): string[] =>
     .sort();
 
 describe.skipIf(!isSet)('the application on PostgreSQL', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/playbook-hook',
+    target: 'PostgreSQL 16 (postgres:16-alpine)',
+    kind: 'container',
+  });
   beforeAll(start);
 
   afterAll(async () => {
