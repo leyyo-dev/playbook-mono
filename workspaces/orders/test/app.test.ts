@@ -212,14 +212,18 @@ describe('the list of the orders follows pag', () => {
     testMatch.like((jsonOf(found)['items'] as Json[])[0]?.['address'], { city: 'Reykjavík' });
   });
 
-  test('[playbook-t120] a field or an operator the list does not take is a 400', async () => {
+  test('[playbook-t120] a field or an operator the list does not take is a 422 that names the allowed ones', async () => {
     const refused = await list('/orders/filter', {
       where: [{ name: 'paymentToken', op: 'eq', values: ['x'] }],
     });
-    assert.equal(refused.status, 400);
+    assert.equal(refused.status, 422);
+    testMatch.like(jsonOf(refused), {
+      name: 'leyyo.core.ValidationError',
+      items: [{ params: { path: '$.where[0].name' } }],
+    });
     const wrongOp = await list('/orders/filter', {
       where: [{ name: 'total', op: 'starts', values: [1] }],
     });
-    assert.equal(wrongOp.status, 400);
+    assert.equal(wrongOp.status, 422);
   });
 });

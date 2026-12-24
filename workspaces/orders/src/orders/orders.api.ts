@@ -24,7 +24,7 @@ import {
   Min,
   MinLength,
 } from '@leyyo/rule-validator';
-import { BadRequestError, NotFoundError } from '@leyyo/core';
+import { NotFoundError, ValidationError } from '@leyyo/core';
 import { FQN } from '../namespace.ts';
 import type { OrderStatus } from '../order-status.ts';
 import { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
@@ -192,7 +192,7 @@ export class OrdersApi {
   @Input(OrderFilter)
   @Output(HttpList.type(OrderDto))
   @Status(200)
-  @Throws(BadRequestError)
+  @Throws(ValidationError)
   filter(input: OrderFilter): Promise<HttpList<OrderDto>> {
     return contract(input);
   }

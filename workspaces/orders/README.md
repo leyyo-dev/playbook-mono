@@ -43,8 +43,9 @@ Every path is below `PRJ_CONTEXT_PATH` (`/playbook-orders`); the server listens 
 A list follows the `pag` rule: `GET /orders` takes only `limit` and `offset`; a search, conditions
 and a sort go in the body of `POST /orders/filter?limit=&offset=` (`OrderFilter`: `query`,
 `where`, `orderBy`). The fields are `status`, `email`, `address.country`, `address.city`, `total`
-and `createdAt`; each operator is checked against the field's type, and anything else is a 400
-`BadRequestError`. `httpListFilter` of `@leyyo/common-http` does it, for the hook application
+and `createdAt`; each operator is checked against the field's type, and anything else is a 422
+`ValidationError` whose items name the allowed fields or operators at their path
+(`$.where[0].name`). `httpListFilter` of `@leyyo/common-http` does it, for the hook application
 too.
 
 ## Customers

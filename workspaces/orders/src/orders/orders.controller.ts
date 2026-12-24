@@ -42,7 +42,7 @@ export class OrdersController extends OrdersApi {
 
   /**
    * The orders of the caller's customer that match the filter, cut to the page;
-   * `BadRequestError` for a field, an operator or values the list does not take.
+   * `ValidationError` for a field, an operator or values the list does not take.
    */
   override filter(input: OrderFilter, ctx?: HandlerContext): Promise<HttpList<OrderDto>> {
     return Promise.try(() =>
