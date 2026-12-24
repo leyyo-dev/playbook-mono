@@ -4,7 +4,7 @@ import { config, lifecycle, provider } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { scheduler } from '@leyyo/scheduler';
 import { httpServer } from '@leyyo/server';
-import { hookChannels, RegistryPruner } from '../src/index.ts';
+import { hookChannels } from '../src/index.ts';
 import { runEach, startOnFreePort } from '../../../test/support.ts';
 
 // The application imports `@leyyo/scheduler` (its command channels and types), so the package's
@@ -54,7 +54,7 @@ afterAll(async () => {
 });
 
 describe('the application', () => {
-  test('[playbook-t23] runs its lifecycle without starting a scheduler', async () => {
+  test('[playbook-t23] runs its lifecycle without starting a scheduler', () => {
     assert.equal(lifecycle.state, 'running');
     assert.equal(scheduler.isConfigured, false);
     assert.ok(
@@ -62,16 +62,8 @@ describe('the application', () => {
     );
     assert.equal(start.mock.calls.length, 0);
     testMatch.same(
-      Object.keys(await hookChannels.channels()).filter((c) => c.startsWith('scheduler.')),
+      Object.keys(hookChannels.channels()).filter((c) => c.startsWith('scheduler.')),
       [],
-    );
-  });
-
-  test('[playbook-t24] starts the pruner of the registries when it gets ready', () => {
-    assert.ok(
-      lifecycle.reports
-        .map((r) => `${r.target}.${r.member}`)
-        .includes(`${RegistryPruner.name}.start`),
     );
   });
 });

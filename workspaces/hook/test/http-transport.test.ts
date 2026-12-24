@@ -47,13 +47,14 @@ describe('the HTTP transport', () => {
     testMatch.same(seen, [{ n: 1 }, { n: 2 }, { n: 3 }]);
   });
 
-  test('[playbook-t62] request is answered by the module of its channel', async () => {
+  test('[playbook-t62] request is answered by the handler of its channel', async () => {
+    hookChannels.onRequest('demo.echo', (data) => ({ asked: data }));
     const transport = server.transport('billing');
-    const answer = await transport.request<unknown[]>('sources.connections', { area: 'sql' });
-    testMatch.same(answer, []);
+    const answer = await transport.request('demo.echo', { area: 'sql' });
+    testMatch.same(answer, { asked: { area: 'sql' } });
   });
 
-  test('[playbook-t63] a request no module answers is refused, revived on the client', async () => {
+  test('[playbook-t63] a request nothing answers is refused, revived on the client', async () => {
     const transport = server.transport('billing');
     const refused = transport.request('nobody.answers', {});
     await assert.rejects(refused, HookChannelUnknownError);
@@ -187,7 +188,7 @@ describe('authentication', () => {
 
   test('[playbook-t71] without a token or key the routes answer 401', async () => {
     await assert.rejects(secured.transport('billing').send('demo.x', {}), UnauthorizedError);
-    await assert.rejects(secured.client().get('/registry/sources/connections'), UnauthorizedError);
+    await assert.rejects(secured.client().get('/leyyo/hooks/demo.x'), UnauthorizedError);
   });
 
   test('[playbook-t72] a bearer token or an Api-Key of the config is let through', async () => {
@@ -216,7 +217,7 @@ describe('without credentials outside a developer machine', () => {
   test('[playbook-t73] every route answers 401', async () => {
     assert.equal(hookAuthPolicy.isOpen(), false);
     await assert.rejects(closed.transport('billing').send('demo.x', {}), UnauthorizedError);
-    await assert.rejects(closed.client().get('/registry/sources/connections'), UnauthorizedError);
+    await assert.rejects(closed.client().get('/leyyo/hooks/demo.x'), UnauthorizedError);
   });
 
   test('[playbook-t74] the start fails with leyyo.playbook.hook.no-credentials', () => {
@@ -247,33 +248,16 @@ describe('operators and the command channels', () => {
   });
 
   test('[playbook-t75] a service token reads and sends events but queues no command; an operator does all', async () => {
+    const trigger = '/scheduler/jobs/billing.Nightly/trigger';
     const service = secured.client({ token: 'service-1' });
-    await service.get('/registry/scheduler/services');
+    await service.get('/leyyo/hooks/demo.x');
     await service.post('/leyyo/hooks/demo.x', { a: 1 });
-    await assert.rejects(
-      service.post('/registry/scheduler/stop-all', { service: 'billing' }),
-      UnauthorizedError,
-    );
-    await assert.rejects(
-      service.post('/registry/scheduler/jobs/billing.Nightly/trigger', { service: 'billing' }),
-      UnauthorizedError,
-    );
-    await assert.rejects(
-      service.post('/registry/scheduler/runs/r-1/cancel', { service: 'billing' }),
-      UnauthorizedError,
-    );
+    await assert.rejects(service.post(trigger, { service: 'billing' }), UnauthorizedError);
     const operator = secured.client({ token: 'operator-1' });
-    await operator.get('/registry/scheduler/services');
     await operator.post('/leyyo/hooks/demo.x', { a: 2 });
-    await operator.post('/registry/scheduler/stop-all', { service: 'billing' });
-    await secured
-      .client({ apiKey: 'operator-key' })
-      .post('/registry/scheduler/jobs/billing.Nightly/trigger', { service: 'billing' });
-    testMatch.same(Object.keys(await hookChannels.channels()).sort(), [
-      'demo.x',
-      'scheduler.stop-all',
-      'scheduler.trigger-job',
-    ]);
+    await operator.post(trigger, { service: 'billing' });
+    await secured.client({ apiKey: 'operator-key' }).post(trigger, { service: 'billing' });
+    testMatch.same(hookChannels.channels(), { 'demo.x': 2, 'scheduler.trigger-job': 2 });
   });
 
   test('[playbook-t76] a post to a command channel is refused, whoever sends it; the server writes it alone', async () => {
@@ -285,7 +269,7 @@ describe('operators and the command channels', () => {
           ForbiddenError,
         );
       }
-      assert.equal((await hookChannels.channels())['scheduler.stop-all'], undefined);
+      assert.equal(hookChannels.channels()['scheduler.stop-all'], undefined);
       assert.ok(hookChannels.reservedChannels.includes('scheduler.trigger-job'));
       assert.equal(
         lines.filter((l) => l.message === 'a post to a channel only the server writes is refused')

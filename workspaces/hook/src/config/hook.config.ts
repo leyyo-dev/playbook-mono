@@ -48,4 +48,10 @@ export class HookConfig {
   /** `HOOK_GROUP_IDLE_MS`: a group not polled for this long is dropped (1 hour). */
   @Field('leyyo.core.Integer')
   groupIdleMs = 3_600_000;
+  /**
+   * `HOOK_MEMORY_REASON`: why channels in memory are fine outside `development` and `test` (one
+   * pod, a demo); without it the start fails there with `leyyo.playbook.hook.memory-refused`.
+   */
+  @Field('leyyo.core.PlainText | undefined')
+  memoryReason: string | undefined;
 }

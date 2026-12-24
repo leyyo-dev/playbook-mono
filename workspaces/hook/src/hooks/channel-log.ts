@@ -64,7 +64,7 @@ const log = logger.named('leyyo.playbook.hook.ChannelLog');
 
 /**
  * The items written to each channel, in memory: the events taken (`POST /leyyo/hooks/{channel}`)
- * and the commands the modules queue, read by the polls of `GET /leyyo/hooks/{channel}`. A cursor
+ * and the commands the server writes, read by the polls of `GET /leyyo/hooks/{channel}`. A cursor
  * is the sequence number of the last item read. Knows no area.
  *
  * Bounded: each channel keeps `retention` items; at most `maxRelayChannels` channels that no module
@@ -127,14 +127,6 @@ export class ChannelLog {
       items: items.map((i) => i.data),
       cursor: String(items.at(-1)?.seq ?? Math.max(after, 0)),
     };
-  }
-
-  /** Drops the groups of every channel that were not polled for `groupIdleMs`. */
-  prune(limits: ChannelLogLimits): void {
-    const now = Date.now();
-    for (const [channel, state] of this._channels) {
-      this._dropIdleGroups(channel, state, now, limits);
-    }
   }
 
   /** The channels that have items, with their counts. */

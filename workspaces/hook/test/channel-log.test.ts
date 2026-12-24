@@ -90,20 +90,15 @@ describe('ChannelLog bounds', () => {
     testMatch.same(log.read('demo.x', { by: 'group', group: 'g-0' }, limits).items, [1]);
   });
 
-  test('[playbook-t36] drops a group not polled for groupIdleMs, on a poll of its channel and on prune', () => {
+  test('[playbook-t36] drops a group not polled for groupIdleMs, on a poll of its channel', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const log = new ChannelLog();
     log.append('demo.x', 1, limits);
-    log.append('demo.y', 1, limits);
     log.read('demo.x', { by: 'group', group: 'old' }, limits);
-    log.read('demo.y', { by: 'group', group: 'old' }, limits);
     vi.advanceTimersByTime(1_000);
     log.read('demo.x', { by: 'group', group: 'new' }, limits);
     assert.equal(log.groupCount('demo.x'), 1);
-    assert.equal(log.groupCount('demo.y'), 1);
-    log.prune(limits);
-    assert.equal(log.groupCount('demo.y'), 0);
-    assert.equal(log.dropped.groups, 2);
+    assert.equal(log.dropped.groups, 1);
   });
 
   test('[playbook-t37] a cursor ahead of the channel reads from the start', () => {

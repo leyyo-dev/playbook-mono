@@ -26,12 +26,8 @@ registers on it. Config goes through `@Config` sections in `src/config/` (the le
 with every key in the workspace's `.env.example`; local ports come from the free range of the
 Docker catalog.
 
-State that must outlive the process goes through a store contract attached by the application
-(`docs/design.md`; `hookStores` of the hook server): a memory implementation for one process and
-the tests, one on the system records of `@leyyo/record` for replicas. A module never opens a
-database of its own. What several replicas may change at once is changed in the store with an
-atomic step (`HookRegistryStore.modify`), never written from a copy; its tests run two replicas
-of the module (`$testReplica`) on one memory record store.
+State that must outlive the process goes through a store contract attached by the application,
+never a database a module opens itself.
 
 ## Tests
 
@@ -51,19 +47,9 @@ of the module (`$testReplica`) on one memory record store.
   failed); config
   keys of a test go through `testTool.source(keys)` of `@leyyo/core/testing`, which also has
   `codeOf` for the developer errors.
-- A test against a real server runs when the keys of its catalog entry are set
-  (`SQL_POSTGRES_HOST` for `ly-postgres` of leyyo/docker-compose) and is skipped otherwise
-  (`describe.skipIf`), so `npm run check` needs no container; it keeps its tables in a schema of
-  its own and drops it at the end.
 - Test runs are quiet: test workers write nothing to stdout (`vitest.setup.ts`).
 - A test process is one service: `systemInfo.serviceName`, the workspace's package name without
-  its scope. Another service is played by events that name it (`service`, `pod`); a command for
-  another service is shown skipped by the real scheduler of the test process.
-- A run against the real servers is recorded in `docs/real-runs.json`: every suite gated on a
-  server's keys says what it runs against (`vitestKit.useRealRun(...)` of `@leyyo/test/vitest`,
-  first in its `describe`). Record with a full run, the server keys set and `LEYYO_REAL_RUNS=1`
-  (`LEYYO_REAL_RUNS=1 npm test`), never with a filter (`-t`, one file): the line counts the tests
-  that ran. Without the switch nothing is written.
+  its scope. Another service is played by events that name it (`service`, `pod`).
 
 ## Before committing
 

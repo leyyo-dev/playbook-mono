@@ -1,27 +1,8 @@
 {
-  "leyyo.playbook.hook.ErrorRuleLevel": {
-    "error": "Error",
-    "warn": "Warning",
-    "info": "Info",
-    "debug": "Debug",
-    "silent": "Silent (only counted)"
-  },
-  "leyyo.playbook.hook.HookBrokerDriver": {
-    "none": "None (HTTP only)",
-    "nats": "NATS JetStream",
-    "rabbitmq": "RabbitMQ",
-    "kafka": "Apache Kafka"
-  },
-  "leyyo.playbook.hook.HookStoreDriver": {
-    "memory": "Memory (one process)",
-    "postgres": "PostgreSQL (system records)"
-  },
   "leyyo.playbook.hook.error": {
     "HookChannelInvalidError": "{{channel}} is not a hook channel ({area}.{event} in kebab-case)",
     "HookChannelReservedError": "only the hook server writes {{channel}}",
     "HookChannelUnknownError": "no handler answers the requests of {{channel}}",
-    "HookReportRefusedError": "the hook message on {{channel}} is refused: {{reason}}",
-    "SchedulerTargetUnknownError": "name the service of {{channel}}: no single known service declares {{job}}",
-    "HookLimitReachedError": "at most {{max}} {{what}} are kept; remove one first"
+    "HookReportRefusedError": "the hook message on {{channel}} is refused: {{reason}}"
   }
 }

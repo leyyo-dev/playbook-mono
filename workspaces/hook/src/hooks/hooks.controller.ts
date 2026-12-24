@@ -2,7 +2,7 @@ import { Fqn, Output, RawInput, RawOutput } from '@leyyo/core';
 import { Get, Post, Status } from '@leyyo/common-http';
 import { Controller, type HttpRequest } from '@leyyo/server';
 import { HookAuth } from './hook-auth.ts';
-import { hookChannels, type HookSender } from './hook-channels.ts';
+import { hookChannels } from './hook-channels.ts';
 import type { HookPollResponse } from '@leyyo/http';
 
 /** A query or header value as one text. */
@@ -11,9 +11,6 @@ const textOf = (value: string | readonly string[] | undefined): string | undefin
 
 /** The channel of the path. */
 const channelOf = (request: HttpRequest): string => request.params['channel'] ?? '';
-
-/** The sender of an HTTP call; the events name their service themselves. */
-const SENDER: HookSender = { transport: 'http' };
 
 /**
  * The routes of the HTTP hook transport (`httpHookTransport` of `@leyyo/http`), the same for
@@ -31,7 +28,7 @@ export class HooksController {
   @RawInput()
   @Output('undefined')
   async send(request: HttpRequest): Promise<void> {
-    await hookChannels.take(channelOf(request), request.body ?? {}, SENDER);
+    await hookChannels.take(channelOf(request), request.body ?? {});
   }
 
   /** `POST /leyyo/hooks/{channel}/request`: the answer is the body (200). */
@@ -39,14 +36,14 @@ export class HooksController {
   @Status(200)
   @RawInput()
   request(request: HttpRequest): Promise<unknown> {
-    return hookChannels.answer(channelOf(request), request.body ?? {}, SENDER);
+    return hookChannels.answer(channelOf(request), request.body ?? {});
   }
 
   /** `GET /leyyo/hooks/{channel}?after=&mode=&group=&instance=`: the poll. */
   @Get('/:channel')
   @RawInput()
   @RawOutput()
-  poll(request: HttpRequest): Promise<HookPollResponse> {
+  poll(request: HttpRequest): HookPollResponse {
     const q = request.query;
     return hookChannels.poll(channelOf(request), {
       after: textOf(q['after']),

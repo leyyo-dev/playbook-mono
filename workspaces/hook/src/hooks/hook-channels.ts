@@ -6,44 +6,20 @@ import {
   hubSigning,
   logger,
 } from '@leyyo/core';
-import {
-  HubConfigConfig,
-  HubErrorReportsConfig,
-  HubErrorsConfig,
-  HubLoggerConfig,
-} from '@leyyo/app-hub';
 import { HookConfig } from '../config/hook.config.ts';
-import type { ChannelLogDropped, ChannelLogLimits, ChannelRead } from './channel-log.ts';
+import { ChannelLog, type ChannelLogLimits, type ChannelRead } from './channel-log.ts';
 import { HookChannelInvalidError } from './errors/hook-channel-invalid.error.ts';
 import { HookChannelReservedError } from './errors/hook-channel-reserved.error.ts';
 import { HookChannelUnknownError } from './errors/hook-channel-unknown.error.ts';
 import { HookReportRefusedError } from './errors/hook-report-refused.error.ts';
 import type { HookPollResponse } from '@leyyo/http';
 import { HOOK_CHANNEL_PATTERN, type HookPollMode } from './hook-wire.ts';
-import { hookStores } from '../store/hook-stores.ts';
-
-/** Who sent an event or a request, as far as the transport tells. */
-export interface HookSender {
-  /** The transport it came through. The events name their service and pod themselves. */
-  readonly transport: 'http' | 'broker';
-}
-
-/** The config sections of the areas with keys of their own, by the first segment of a channel. */
-const AREA_KEYS: Readonly<Record<string, new () => { readonly signingKey: string | undefined }>> = {
-  logger: HubLoggerConfig,
-  errors: HubErrorsConfig,
-  'error-reports': HubErrorReportsConfig,
-  config: HubConfigConfig,
-};
 
 /** Takes the events of a channel; a failure goes back to the transport (an error answer, a retry). */
-type HookEventHandler = (data: unknown, sender: HookSender) => void | Promise<void>;
+type HookEventHandler = (data: unknown) => void | Promise<void>;
 
 /** Answers the requests of a channel; a thrown Leyyo error is the refusal. */
-type HookRequestHandler = (data: unknown, sender: HookSender) => unknown;
-
-/** Carries what the server writes to a channel to another transport (the broker). */
-type HookChannelWriter = (channel: string, data: object) => Promise<void>;
+type HookRequestHandler = (data: unknown) => unknown;
 
 /** The query of a poll: `?after=&mode=&group=&instance=`. */
 interface HookPollQuery {
@@ -59,10 +35,9 @@ const MODES: readonly string[] = ['shared', 'broadcast'] satisfies readonly Hook
 
 /**
  * The plumbing of `/leyyo/hooks` (leyyo/common-mono `docs/hooks.md`, sections 3 and 3.1), the
- * same for every transport and every area: it keeps what is written to each channel (in the
- * channel store of `hookStores`: memory for one process, records for replicas), hands the
- * events to the handlers the area modules registered, answers requests through them and serves
- * the polls. It knows no area; a module plugs in with `onEvent`, `onRequest` and `write`.
+ * same for every area: it keeps what is written to each channel in memory (`ChannelLog`), hands
+ * the events to the registered handlers, answers requests through them and serves the polls. It
+ * knows no area; the code of an area plugs in with `onEvent`, `onRequest` and `write`.
  * As the central application it signs what it sends down (`hubSigning.sign` with
  * `HUB_SIGNING_KEY`, an Ed25519 private key, section 6.12) and checks what services send up
  * (`hubSigning.openReport` with `HUB_REPORT_KEY`); without the keys both go as they come. The
@@ -77,10 +52,10 @@ const MODES: readonly string[] = ['shared', 'broadcast'] satisfies readonly Hook
 const SERVER_ONLY_ENDS: readonly string[] = ['.pause-reader', '.resume-reader'];
 
 class HookChannels {
+  private readonly _log = new ChannelLog();
   private readonly _reserved = new Set<string>();
   private readonly _events = new Map<string, HookEventHandler[]>();
   private readonly _requests = new Map<string, HookRequestHandler>();
-  private readonly _writers = new Set<HookChannelWriter>();
 
   /** Adds a handler of a channel's events. */
   onEvent(channel: string, handler: HookEventHandler): void {
@@ -154,37 +129,9 @@ class HookChannels {
     return [...this._reserved];
   }
 
-  /** Adds a writer that also carries what is written to the channels; gives what removes it. */
-  addWriter(writer: HookChannelWriter): () => void {
-    this._writers.add(writer);
-    return () => {
-      this._writers.delete(writer);
-    };
-  }
-
-  /** The channels that have event handlers, for the transports that subscribe by name. */
-  get eventChannels(): readonly string[] {
-    return [...this._events.keys()];
-  }
-
-  /** The channels that answer requests. */
-  get requestChannels(): readonly string[] {
-    return [...this._requests.keys()];
-  }
-
   /** The channels with items, and how many each keeps. */
-  channels(): Promise<Readonly<Record<string, number>>> {
-    return hookStores.channels.channels();
-  }
-
-  /** What this process dropped (relay channels, groups) since the start. */
-  get dropped(): ChannelLogDropped {
-    return hookStores.channels.dropped;
-  }
-
-  /** The number of shared-poll groups a channel keeps. */
-  groupCount(channel: string): Promise<number> {
-    return hookStores.channels.groupCount(channel);
+  channels(): Readonly<Record<string, number>> {
+    return this._log.channels();
   }
 
   /**
@@ -197,19 +144,16 @@ class HookChannels {
    * reserved one; {HookReportRefusedError} for an event not signed with `HUB_REPORT_KEY` while it
    * is set; what a handler throws.
    */
-  async take(channel: string, data: unknown, sender: HookSender): Promise<void> {
+  async take(channel: string, data: unknown): Promise<void> {
     this.check(channel);
     if (this._isReserved(channel)) {
-      log.warn('a post to a channel only the server writes is refused', {
-        channel,
-        transport: sender.transport,
-      });
+      log.warn('a post to a channel only the server writes is refused', { channel });
       throw new HookChannelReservedError(channel);
     }
     const opened = await this._opened(channel, data);
-    await hookStores.channels.append(channel, data, this._limits(), !this._events.has(channel));
+    this._log.append(channel, data, this._limits(), !this._events.has(channel));
     for (const handler of this._events.get(channel) ?? []) {
-      await handler(opened, sender);
+      await handler(opened);
     }
   }
 
@@ -219,34 +163,25 @@ class HookChannels {
    * @throws {HookChannelInvalidError}, {HookChannelUnknownError}, {HookReportRefusedError}; what
    * the handler throws.
    */
-  async answer(channel: string, data: unknown, sender: HookSender): Promise<unknown> {
+  async answer(channel: string, data: unknown): Promise<unknown> {
     this.check(channel);
     const handler = this._requests.get(channel);
     if (handler === undefined) {
       throw new HookChannelUnknownError(channel);
     }
-    const answer: unknown = await handler(await this._opened(channel, data), sender);
+    const answer: unknown = await handler(await this._opened(channel, data));
     return this._isRecord(answer) ? this._signed(channel, answer) : answer;
   }
 
   /**
-   * Writes an item for the other side (a command): kept for the polls and given to every writer
-   * (the broker), signed with `HUB_SIGNING_KEY` when it is set. A writer that fails is logged;
-   * the item stays for the polls. A service drops a command signed longer ago than
+   * Writes an item for the other side (a command): kept for the polls, signed with
+   * `HUB_SIGNING_KEY` when it is set. A service drops a command signed longer ago than
    * `HUB_SIGNATURE_MAX_AGE_MS`, so a pod polling late never applies an old one.
    * @throws {HookChannelInvalidError} for a malformed channel.
    */
   async write(channel: string, data: object): Promise<void> {
     this.check(channel);
-    const signed = await this._signed(channel, data);
-    await hookStores.channels.append(channel, signed, this._limits());
-    for (const writer of this._writers) {
-      try {
-        await writer(channel, signed);
-      } catch (e) {
-        log.warn('a hook writer failed', e, { channel });
-      }
-    }
+    this._log.append(channel, await this._signed(channel, data), this._limits());
   }
 
   /**
@@ -254,15 +189,14 @@ class HookChannels {
    * (`after`) and keeps nothing per instance. `shared` reads after the cursor the server keeps
    * for the channel and the `group` and moves it past the items before answering, so each item
    * reaches one poll of the group; a new group starts where a first broadcast poll would, at the
-   * oldest item kept. The store moves the cursor atomically (one turn of the event loop in
-   * memory, a compare-and-set on records), so two polls of a group never get the same items, on
-   * one replica or on two. Without a `mode` (an older transport), a poll with a `group` is `shared`, one
+   * oldest item kept. The cursor moves in one turn of the event loop, so two polls of a group
+   * never get the same items. Without a `mode` (an older transport), a poll with a `group` is `shared`, one
    * without reads by its cursor. `instance` is only for bookkeeping. A poll never makes a channel;
    * each channel keeps at most `HOOK_MAX_GROUPS` groups, and drops one not polled for
    * `HOOK_GROUP_IDLE_MS` (it starts again at the oldest item kept).
    * @throws {HookChannelInvalidError}; `BadRequestError` for an unknown mode.
    */
-  async poll(channel: string, query: HookPollQuery): Promise<HookPollResponse> {
+  poll(channel: string, query: HookPollQuery): HookPollResponse {
     this.check(channel);
     const { mode, group } = query;
     if (mode !== undefined && !MODES.includes(mode)) {
@@ -272,7 +206,7 @@ class HookChannels {
     const how: ChannelRead = isShared
       ? { by: 'group', group: group ?? '' }
       : { by: 'cursor', after: query.after };
-    return hookStores.channels.read(channel, how, this._limits());
+    return this._log.read(channel, how, this._limits());
   }
 
   /**
@@ -285,42 +219,22 @@ class HookChannels {
     }
   }
 
-  /** Drops the groups that were not polled for `HOOK_GROUP_IDLE_MS`; the pruner calls it. */
-  async prune(): Promise<void> {
-    await hookStores.channels.prune(this._limits());
-  }
-
   /**
-   * Forgets the stores, so the items of every channel (the next use makes memory stores, or a
-   * test attaches its own); the handlers stay. Only for tests.
+   * Forgets the items of every channel; the handlers stay. Only for tests.
    */
   $testReset(): void {
-    hookStores.$testReset();
+    this._log.$testReset();
   }
 
   /**
-   * `data` signed for `channel` with the key of its area (`HUB_LOGGER_SIGNING_KEY`, ...), else
-   * `HUB_SIGNING_KEY`; as it is without either.
+   * `data` signed for `channel` with `HUB_SIGNING_KEY`; as it is without one.
    */
   private _signed(channel: string, data: object): Promise<object> {
     if (!config.isLoaded) {
       return Promise.resolve(data);
     }
-    const own = this._areaKeyOf(channel);
-    if (own !== undefined && own !== '') {
-      return hubSigning.sign(channel, data, { current: own });
-    }
     const key = config.get(HubConfig).signingKey;
     return key === undefined || key === '' ? Promise.resolve(data) : hubSigning.sign(channel, data);
-  }
-
-  /**
-   * The key of the area of a channel (its first segment), when the area has one: the section of
-   * `@leyyo/app-hub` the services check that area with (`HUB_LOGGER_SIGNING_KEY`, ...).
-   */
-  private _areaKeyOf(channel: string): string | undefined {
-    const section = AREA_KEYS[channel.slice(0, channel.indexOf('.'))];
-    return section === undefined ? undefined : config.get(section).signingKey;
   }
 
   /**
