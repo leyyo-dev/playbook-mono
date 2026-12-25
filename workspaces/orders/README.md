@@ -57,6 +57,13 @@ customer where a security package writes the caller (`AUTH_CLAIMS.sub` of `@leyy
 application with `@leyyo/security` puts `@Authenticate` there instead. A customer lists and reads
 only its own orders; another customer's order is a 404.
 
+A check of your own needs `tags: ['security']` in its `defineCheck`, as `OrdersAuth` has it. In
+production and staging, and where no environment is stated, the server closes a route that has
+neither security nor `@Public()`: it answers 500 (`leyyo.http.unsecured-route` in the log).
+
+**Behaviour change (2026-12-24):** `OrdersAuth` has the tag; without it every orders route answered
+500 with `NODE_ENV=production`, with a valid key too (playbook-t183).
+
 An `Idempotency-Key` belongs to the customer that sent it: the same key with the same order gives
 the first order again, the same key with another order is 422 `IdempotencyKeyReusedError`, and
 two customers never share a key (playbook-t118). The documents (`/infra/openapi.json`, `/infra/openapi`) stay

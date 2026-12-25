@@ -114,6 +114,9 @@ export const hookAuthPolicy = new HookAuthPolicy();
 const hookAuthDef = defineCheck({
   fqn: FQN.of('HookAuth'),
   contexts: ['http'],
+  // The server counts a check with this tag as the route's security; in production and staging it
+  // closes a route without one (500).
+  tags: ['security'],
   failure: UnauthorizedError,
   callback: (ctx: HandlerContext) => {
     if (hookAuthPolicy.isOpen()) {
@@ -136,6 +139,7 @@ export const HookAuth = hookAuthDef.factory(() => hookAuthDef.decorate());
 const hookOperatorAuthDef = defineCheck({
   fqn: FQN.of('HookOperatorAuth'),
   contexts: ['http'],
+  tags: ['security'],
   failure: UnauthorizedError,
   callback: (ctx: HandlerContext) =>
     hookAuthPolicy.isOpen() || hookAuthPolicy.callerOf(ctx) === 'operator',

@@ -34,6 +34,9 @@ const customerOf = (given: string | undefined, entries: readonly string[]): stri
 const ordersAuthDef = defineCheck({
   fqn: FQN.of('OrdersAuth'),
   contexts: ['http'],
+  // The server counts a check with this tag as the route's security; in production and staging it
+  // closes a route without one (500).
+  tags: ['security'],
   failure: UnauthorizedError,
   callback: (ctx: HandlerContext) => {
     const { apiKeys = [] } = config.get(OrdersConfig);
