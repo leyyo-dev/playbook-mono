@@ -115,9 +115,10 @@ count or age, since pod names change on every deployment.
 - A group or a channel the server forgot (a restart, a bound) reads again from the oldest item
   kept: an item may come twice, never be skipped (playbook-t35, playbook-t37).
 
-The FQN of a controller under `/leyyo/` starts with `leyyo.`, or `@leyyo/server` refuses the route
-(`leyyo.http.reserved-path`): the path belongs to Leyyo's contracts. A server of your own gives its
-controller of `/leyyo/hooks` such an FQN too, as an implementation of the contract.
+The controller extends `HookServerApi` of `@leyyo/http`, the contract of these routes, so it keeps an
+FQN of the application's own namespace (`velo.panel.HooksController`). `@leyyo/server` serves a path
+under `/leyyo/` only for Leyyo's own controllers and for the routes of such a contract; any other is
+refused (`leyyo.http.reserved-path`).
 
 ## Security
 

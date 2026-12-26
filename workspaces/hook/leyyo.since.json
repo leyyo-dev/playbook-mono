@@ -27,10 +27,10 @@
   "leyyo.playbook.hook.TriggerJobInput.by": "2.0.0",
   "leyyo.playbook.hook.TriggerJobInput.job": "2.0.0",
   "leyyo.playbook.hook.TriggerJobInput.service": "2.0.0",
-  "leyyo.playbook.hook.hooks.HooksController": "2.0.0",
-  "leyyo.playbook.hook.hooks.HooksController.poll": "2.0.0",
-  "leyyo.playbook.hook.hooks.HooksController.request": "2.0.0",
-  "leyyo.playbook.hook.hooks.HooksController.send": "2.0.0",
   "leyyo.playbook.hook.scheduler.SchedulerJobsController": "2.0.0",
-  "leyyo.playbook.hook.scheduler.SchedulerJobsController.trigger": "2.0.0"
+  "leyyo.playbook.hook.scheduler.SchedulerJobsController.trigger": "2.0.0",
+  "velo.panel.HooksController": "2.0.0",
+  "velo.panel.HooksController.poll": "2.0.0",
+  "velo.panel.HooksController.request": "2.0.0",
+  "velo.panel.HooksController.send": "2.0.0"
 }

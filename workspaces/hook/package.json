@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/playbook-hook",
-  "version": "2.0.31",
+  "version": "2.0.32",
   "private": true,
   "description": "A sample receiver of Leyyo's hooks: the other side of the HTTP hook transport, with one area as the example",
   "keywords": [
@@ -52,9 +52,9 @@
     "@leyyo/app-otel": "^2.0.24",
     "@leyyo/common-http": "^2.0.0",
     "@leyyo/core": "^2.0.140",
-    "@leyyo/http": "^2.0.0",
+    "@leyyo/http": "^2.0.73",
     "@leyyo/scheduler": "^2.0.26",
-    "@leyyo/server": "^2.0.112",
+    "@leyyo/server": "^2.0.160",
     "@leyyo/server-node": "^2.0.0"
   },
   "devDependencies": {

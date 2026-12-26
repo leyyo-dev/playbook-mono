@@ -1,6 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { DeveloperError, ForbiddenError, logger, UnauthorizedError } from '@leyyo/core';
+import {
+  DeveloperError,
+  ForbiddenError,
+  logger,
+  UnauthorizedError,
+  ValidationError,
+} from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { hookChannels } from '../src/index.ts';
 import { hookAuthPolicy } from '../src/hooks/hook-auth.ts';
@@ -107,13 +113,8 @@ describe('the HTTP transport', () => {
     testMatch.same(next.items, [{ n: 3 }]);
   });
 
-  test('[playbook-t67] an unknown mode is a 400', async () => {
-    await assert.rejects(
-      poll('demo.x', { mode: 'sometimes' }),
-      testMatch.error({
-        name: 'BadRequestError',
-      }),
-    );
+  test('[playbook-t67] an unknown mode is refused by the contract, a ValidationError (422)', async () => {
+    await assert.rejects(poll('demo.x', { mode: 'sometimes' }), ValidationError);
   });
   test('[playbook-t68] shared: concurrent polls of a group never get the same items', async () => {
     for (let n = 0; n < 50; n++) {
