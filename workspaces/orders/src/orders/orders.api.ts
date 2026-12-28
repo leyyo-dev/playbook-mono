@@ -14,7 +14,8 @@ import {
   Throws,
 } from '@leyyo/common-http';
 import { Example, Summary, Tag } from '@leyyo/doc';
-import { IsCountry, IsCurrency, IsLocale } from '@leyyo/rule-format';
+import { IsCountry, IsCurrency } from '@leyyo/caller-geo';
+import { IsLocale } from '@leyyo/rule-format';
 import {
   IsIban,
   IsPhoneNumber,

@@ -75,7 +75,7 @@ The DTOs of `src/orders/orders.api.ts` say what the samples are made of:
 
 - `@Example` of `@leyyo/doc`: on a field (`city`, `tags`), or on the class for the fields it names
   (`note` of `NewOrderDto`).
-- The validators of `@leyyo/rule-validator` and `@leyyo/rule-format`: `@IsIban` gives a test
+- The validators of `@leyyo/rule-validator`, `@leyyo/rule-format` and `@leyyo/caller-geo`: `@IsIban` gives a test
   IBAN, `@IsPhoneNumber` a number kept for fiction, `@IsCountry` and `@IsCurrency` codes;
   `@Email` and `@IsUuid` a format, from which the document makes a new value per field.
 - The limits: `@Min`, `@Max`, `@MinLength`, `@MaxLength`; the literal `OrderStatus` gives one of
