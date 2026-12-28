@@ -1,5 +1,5 @@
 import { Config, Field, Secret } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The hook routes (`HOOK_*`): who may call them (the services with `HOOK_TOKENS` /
@@ -8,7 +8,7 @@ import { FQN } from '../namespace.ts';
  * to at least 1. Without any credentials the routes are open only on a developer machine
  * (`IS_LOCAL=true`); anywhere else the start fails.
  */
-@Config(FQN.of('HookConfig'), { prefix: 'HOOK' })
+@Config(FQN, { prefix: 'HOOK' })
 export class HookConfig {
   /** `HOOK_TOKENS`: bearer tokens accepted in `Authorization`, separated by `;`. */
   @Field('List<leyyo.core.PlainText> | undefined')

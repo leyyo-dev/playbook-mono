@@ -14,6 +14,7 @@ import { HookChannelUnknownError } from './errors/hook-channel-unknown.error.ts'
 import { HookReportRefusedError } from './errors/hook-report-refused.error.ts';
 import type { HookPollResponse } from '@leyyo/http';
 import { HOOK_CHANNEL_PATTERN, type HookPollMode } from './hook-wire.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** Takes the events of a channel; a failure goes back to the transport (an error answer, a retry). */
 type HookEventHandler = (data: unknown) => void | Promise<void>;
@@ -29,7 +30,7 @@ interface HookPollQuery {
   readonly instance?: string | undefined;
 }
 
-const log = logger.named('leyyo.playbook.hook.HookChannels');
+const log = logger.named(FQN.of('HookChannels'));
 
 const MODES: readonly string[] = ['shared', 'broadcast'] satisfies readonly HookPollMode[];
 

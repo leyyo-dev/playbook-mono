@@ -1,11 +1,11 @@
 import { Config, Field, Host } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * The project's place on the network (`PRJ_*`): its context path and host. The port is the server's
  * own, `SERVER_PORT` or `PORT` (`ServerConfig` of `@leyyo/server`).
  */
-@Config(FQN.of('PrjConfig'), { prefix: 'PRJ' })
+@Config(FQN, { prefix: 'PRJ' })
 export class PrjConfig {
   /** `PRJ_CONTEXT_PATH`: the prefix of every route, the application's basic name. */
   @Field('leyyo.core.PlainText')

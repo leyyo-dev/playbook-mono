@@ -10,7 +10,7 @@ import {
 } from '@leyyo/core';
 import { HTTP_REQUEST } from '@leyyo/server';
 import { HookConfig } from '../config/hook.config.ts';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** Whether a given value equals one of the accepted ones, in constant time per value. */
 const isAccepted = (given: string | undefined, accepted: readonly string[]): boolean => {
@@ -22,7 +22,7 @@ const isAccepted = (given: string | undefined, accepted: readonly string[]): boo
   return accepted.some((a) => timingSafeEqual(digest, createHash('sha256').update(a).digest()));
 };
 
-const log = logger.named('leyyo.playbook.hook.HookAuthPolicy');
+const log = logger.named(FQN.of('HookAuthPolicy'));
 
 /** Who a call proves to be: a service, an operator, or nobody. */
 type HookCaller = 'service' | 'operator' | undefined;

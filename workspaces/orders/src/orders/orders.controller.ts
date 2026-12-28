@@ -1,7 +1,7 @@
 import { Fqn, Inject, NotFoundError, type HandlerContext } from '@leyyo/core';
 import type { HttpList } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
-import { OrderStore } from './order-store.ts';
+import { OrderStore } from './order-store.service.ts';
 import { customerOfCall, OrdersAuth } from './orders-auth.ts';
 import {
   OrdersApi,
@@ -12,6 +12,7 @@ import {
   type OrderQuery,
 } from './orders.api.ts';
 import { httpListFilter, type HttpFilterFields } from '@leyyo/common-http';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The fields `POST /orders/filter` filters and sorts by. */
 const ORDER_FIELDS: HttpFilterFields<OrderDto> = {
@@ -27,7 +28,7 @@ const ORDER_FIELDS: HttpFilterFields<OrderDto> = {
  * Serves `OrdersApi` from the order store, to the customers of `ORDERS_API_KEYS` (`@OrdersAuth`):
  * each sees and places only its own orders.
  */
-@Fqn('velo.orders.OrdersController')
+@Fqn(FQN)
 @Controller()
 @OrdersAuth()
 export class OrdersController extends OrdersApi {

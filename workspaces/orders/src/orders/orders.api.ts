@@ -25,7 +25,7 @@ import {
   MinLength,
 } from '@leyyo/rule-validator';
 import { NotFoundError, ValidationError } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import type { OrderStatus } from '../order-status.ts';
 import { IdempotencyKeyReusedError } from './errors/idempotency-key-reused.error.ts';
 
@@ -149,7 +149,7 @@ export class OrderIdDto {
 }
 
 /** The orders to list: `limit` and `offset` only (`pag`); the filters go to `POST /orders/filter`. */
-@Fqn(FQN.of('OrderQuery'))
+@Fqn(FQN)
 export class OrderQuery extends PageQuery {
   /** The language of the texts of the answer. */
   @Header('Accept-Language')
@@ -164,7 +164,7 @@ export class OrderQuery extends PageQuery {
  * `total` and `createdAt` (ISO 8601).
  * @see ISO 8601
  */
-@Fqn(FQN.of('OrderFilter'))
+@Fqn(FQN)
 export class OrderFilter extends HttpFilterRequest {
   /** The language of the texts of the answer. */
   @Header('Accept-Language')

@@ -2,7 +2,7 @@ import { Field, Fqn, Input, Output } from '@leyyo/core';
 import { Body, Path, Post, Status } from '@leyyo/common-http';
 import { Controller } from '@leyyo/server';
 import { HookAuth, HookOperatorAuth } from '../hooks/hook-auth.ts';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 import { schedulerReceiver } from './scheduler-receiver.ts';
 
 /** Which job of which service to run now. */
@@ -23,7 +23,7 @@ export class TriggerJobInput {
 }
 
 /** The server's own route, the sample of a panel: it sends a command, so only operators call it. */
-@Fqn('leyyo.playbook.hook.scheduler.SchedulerJobsController')
+@Fqn(FQN.of('scheduler.SchedulerJobsController'))
 @Controller({ path: '/scheduler/jobs' })
 @HookAuth()
 @HookOperatorAuth()

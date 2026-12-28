@@ -1,8 +1,8 @@
 import { Config, Field, Secret } from '@leyyo/core';
-import { FQN } from '../namespace.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** Who may call the orders routes (`ORDERS_*`). */
-@Config(FQN.of('OrdersConfig'), { prefix: 'ORDERS' })
+@Config(FQN, { prefix: 'ORDERS' })
 export class OrdersConfig {
   /**
    * `ORDERS_API_KEYS`: the customers and their keys, `{customer}:{key}`, separated by `;`. A call

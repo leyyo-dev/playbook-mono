@@ -1,5 +1,6 @@
 import { logger } from '@leyyo/core';
 import type { HookPollResponse } from '@leyyo/http';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** One item of a channel, with its place in the channel. */
 interface LogItem {
@@ -24,13 +25,13 @@ interface ChannelState {
 }
 
 /** A read by the caller's cursor: the items after `after`. */
-export interface ChannelReadByCursor {
+interface ChannelReadByCursor {
   readonly by: 'cursor';
   readonly after?: string | undefined;
 }
 
 /** A read by the cursor of a shared group. */
-export interface ChannelReadByGroup {
+interface ChannelReadByGroup {
   readonly by: 'group';
   readonly group: string;
 }
@@ -60,7 +61,7 @@ export interface ChannelLogDropped {
   readonly groups: number;
 }
 
-const log = logger.named('leyyo.playbook.hook.ChannelLog');
+const log = logger.named(FQN.of('ChannelLog'));
 
 /**
  * The items written to each channel, in memory: the events taken (`POST /leyyo/hooks/{channel}`)

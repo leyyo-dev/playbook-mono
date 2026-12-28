@@ -3,8 +3,9 @@ import { NodeHttpProvider } from '@leyyo/server-node';
 import { HookConfig } from './config/hook.config.ts';
 import { PrjConfig } from './config/prj.config.ts';
 import { hookAuthPolicy } from './hooks/hook-auth.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.playbook.hook.HookAppSetup');
+const log = logger.named(FQN.of('HookAppSetup'));
 
 /** What the channels in memory risk, for the refusal and the log line. */
 const MEMORY_RISK =

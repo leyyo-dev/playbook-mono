@@ -3,8 +3,9 @@ import { logger } from '@leyyo/core';
 // (`scheduler.isConfigured`) its host starts nothing.
 import { SCHEDULER_COMMAND_CHANNELS, type TriggerJobCommand } from '@leyyo/scheduler';
 import { hookChannels } from '../hooks/hook-channels.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
-const log = logger.named('leyyo.playbook.hook.SchedulerReceiver');
+const log = logger.named(FQN.of('SchedulerReceiver'));
 
 /** The fields of an event that go into its log line, when it has them. */
 const LOGGED = ['service', 'pod', 'job', 'runId', 'status', 'durationMs'] as const;

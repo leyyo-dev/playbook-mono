@@ -8,12 +8,6 @@
   "merged": true,
   "types": {},
   "handlers": {
-    "leyyo.playbook.hook.hooks.HooksController.request": {
-      "output": "unknown"
-    },
-    "leyyo.playbook.hook.hooks.HooksController.send": {
-      "output": "undefined"
-    },
     "leyyo.playbook.hook.scheduler.SchedulerJobsController.trigger": {
       "input": "leyyo.playbook.hook.TriggerJobInput",
       "output": "undefined"
