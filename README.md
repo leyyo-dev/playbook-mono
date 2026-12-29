@@ -20,6 +20,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Reference applications that demonstrate Leyyo components and application patterns._
+
 🟩 leyyo
 🟩 monorepo
 
